@@ -1,0 +1,35 @@
+# Local portable .NET SDK & build outputs
+.dotnet/
+src/*/bin/
+src/*/obj/
+*.user
+*.suo
+.vs/
+
+# Automatic timestamped pre-sync backups & packaged release folder
+backups/
+Release/
+
+# Intermediate logo download / scratch staging directories & QA contact sheets
+assets/sponsors_raw/
+assets/sponsors_raw2/
+assets/sponsors_raw3/
+assets/sponsors_raw4/
+assets/sponsors_fix/
+assets/*.png
+
+# Python & OS artifacts
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+assets/players_png/
+**/bin/
+**/obj/
+
+TEAM_RECOVERY.dm
+STATIC_CHECK_REPORT.md
+PROJECT.md
+DOCS_INDEX.md

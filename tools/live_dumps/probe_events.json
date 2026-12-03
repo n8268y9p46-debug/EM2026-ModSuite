@@ -1,0 +1,56 @@
+﻿{
+    "value":  [
+                  {
+                      "TimestampUtc":  "2026-11-26T12:59:43.7856139Z",
+                      "Category":  "startup",
+                      "Message":  "EM AI Bridge \u0026 Probe v1.0.0 ready on port 27499",
+                      "Data":  null
+                  },
+                  {
+                      "TimestampUtc":  "2026-11-26T12:59:48.8168191Z",
+                      "Category":  "scene",
+                      "Message":  "Scene changed:  -\u003e Intro",
+                      "Data":  {
+                                   "from":  "",
+                                   "to":  "Intro"
+                               }
+                  },
+                  {
+                      "TimestampUtc":  "2026-11-26T12:59:48.9480137Z",
+                      "Category":  "zh_vrs",
+                      "Message":  "Injected locale en: VRS=8, ZhOverrides=0",
+                      "Data":  null
+                  },
+                  {
+                      "TimestampUtc":  "2026-11-26T12:59:49.9898430Z",
+                      "Category":  "zh_vrs",
+                      "Message":  "Injected locale zh-Hans: VRS=8, ZhOverrides=0",
+                      "Data":  null
+                  },
+                  {
+                      "TimestampUtc":  "2026-11-26T12:59:58.2803692Z",
+                      "Category":  "scene",
+                      "Message":  "Scene changed: Intro -\u003e MainMenu",
+                      "Data":  {
+                                   "from":  "Intro",
+                                   "to":  "MainMenu"
+                               }
+                  },
+                  {
+                      "TimestampUtc":  "2026-11-26T12:59:59.8263790Z",
+                      "Category":  "zh_vrs",
+                      "Message":  "Injected locale zh-Hans: VRS=0, ZhOverrides=0",
+                      "Data":  null
+                  },
+                  {
+                      "TimestampUtc":  "2026-11-26T13:00:21.7968590Z",
+                      "Category":  "scene",
+                      "Message":  "Scene changed: MainMenu -\u003e MainScene",
+                      "Data":  {
+                                   "from":  "MainMenu",
+                                   "to":  "MainScene"
+                               }
+                  }
+              ],
+    "Count":  7
+}

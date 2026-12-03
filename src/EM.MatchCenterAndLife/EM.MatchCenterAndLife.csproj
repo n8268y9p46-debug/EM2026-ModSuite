@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>HullMatchCenterAndLife</AssemblyName>
+    <RootNamespace>EM.MatchCenterAndLife</RootNamespace>
+    <OutputPath>$(MSBuildThisFileDirectory)bin\Release\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Remove="EM.Framework" />
+    <Reference Remove="EM.Core" />
+    <Reference Remove="EM.Sdk" />
+  </ItemGroup>
+</Project>

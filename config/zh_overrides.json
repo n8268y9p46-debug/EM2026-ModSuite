@@ -1,0 +1,15 @@
+{
+  "_comment": "工作区唯一事实源：Unity StringTable 中文覆盖表，格式支持 'Key' 或 'TableName::Key'。",
+  "ERS": "VRS",
+  "ERS Points": "VRS 积分",
+  "ERS Ranking": "VRS 世界排名",
+  "World Ranking": "VRS 世界排名",
+  "SimUi::creator_buttonText_late_ct_stackOnPossiblePoint": "残局赌点重防",
+  "SimUi::creatorCustom": "自定义",
+  "Emails::PlayerOfYear_Maps_one": "{n} 张地图",
+  "Emails::PlayerOfYear_MatchMvps_one": "{n} 次单场 MVP",
+  "Emails::PlayerOfYear_TournamentMvps_one": "{n} 次赛事 MVP",
+  "Emails::PlayerOfYear_Trophies_one": "{n} 座冠军奖杯",
+  "Emails::Retirement_Months_one": "{n} 个月",
+  "Emails::DemandRaised_Demand_Length_one": "至少 {n} 个月的合同"
+}

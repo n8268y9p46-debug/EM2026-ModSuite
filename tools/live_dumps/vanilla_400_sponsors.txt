@@ -1,0 +1,400 @@
+  1|Nvidio|Nvidio makes elite graphics cards and AI accelerators, giving esports organizations depe
+  2|Samsunq|Samsunq is known for high-refresh displays and fast memory modules, making it a strong s
+  3|Tindel|Tindel develops gaming processors and platform chipsets and fits naturally into esports 
+  4|Appear|Appear supplies premium laptops and creator-friendly desktops, helping clubs improve pla
+  5|AMDy|AMDy makes gaming CPUs and graphics hardware, giving esports organizations dependable pe
+  6|Dall|Dall is known for custom gaming desktops and workstations, making it a strong sponsor fo
+  7|Alynware|Alynware develops flagship gaming PCs and esports laptops and fits naturally into esport
+  8|HB Rune|HB Rune supplies mainstream gaming rigs and accessories, helping clubs improve player se
+  9|Lenovoid Legion|Lenovoid Legion makes reliable tournament laptops, giving esports organizations dependab
+ 10|Asux Roge|Asux Roge is known for performance motherboards, laptops, and GPUs, making it a strong s
+ 11|MSY|MSY develops gaming laptops and enthusiast components and fits naturally into esports de
+ 12|Arcer Apex|Arcer Apex supplies esports monitors and gaming laptops, helping clubs improve player se
+ 13|Gigatalon|Gigatalon makes enthusiast motherboards and graphics cards, giving esports organizations
+ 14|Rozer Edge|Rozer Edge is known for thin premium gaming laptops, making it a strong sponsor for team
+ 15|Zotek|Zotek develops compact graphics cards and mini PCs and fits naturally into esports deals
+ 16|BaseRock|BaseRock supplies value-driven motherboards and barebones systems, helping clubs improve
+ 17|West Data|West Data makes high-speed storage for game libraries, giving esports organizations depe
+ 18|Cyagate|Cyagate is known for large-capacity drives and SSDs, making it a strong sponsor for team
+ 19|Mycron|Mycron develops memory chips and storage components and fits naturally into esports deal
+ 20|Kyngston|Kyngston supplies RAM kits and storage hardware, helping clubs improve player setups whi
+ 21|Krucial|Krucial makes reliable SSDs and memory upgrades, giving esports organizations dependable
+ 22|Qualcore|Qualcore is known for mobile gaming chipsets and wireless tech, making it a strong spons
+ 23|ARMX|ARMX develops efficient CPU architectures for connected devices and fits naturally into 
+ 24|Chill Master|Chill Master supplies cooling systems and cases, helping clubs improve player setups whi
+ 25|NXTZ|NXTZ makes stylish gaming cases and PC components, giving esports organizations dependab
+ 26|Thermotech|Thermotech is known for cooling gear and mod-friendly chassis, making it a strong sponso
+ 27|Noktua|Noktua develops premium silent cooling solutions and fits naturally into esports deals b
+ 28|Logigee|Logigee produces competitive mice, keyboards, and headsets, which makes it ideal for pla
+ 29|Rozer|Rozer specializes in RGB-heavy gaming peripherals and usually appeals to teams looking f
+ 30|StilSeries|StilSeries builds durable esports headsets and mice, giving esports organizations a spon
+ 31|Corseir|Corseir offers mechanical keyboards and streaming gear, supporting competitive players w
+ 32|HyparX|HyparX produces comfortable headsets and gaming microphones, which makes it ideal for pl
+ 33|Trusty|Trusty specializes in affordable peripherals for entry-level teams and usually appeals t
+ 34|Zowee|Zowee builds esports mice and tournament monitors, giving esports organizations a sponso
+ 35|Kyngzton Fury|Kyngzton Fury offers performance memory and gaming accessories, supporting competitive p
+ 36|Turtul Beach|Turtul Beach produces immersive gaming audio equipment, which makes it ideal for player 
+ 37|Gloriaus|Gloriaus specializes in ultralight mice and modular keyboards and usually appeals to tea
+ 38|Benkek|Benkek builds esports displays and monitor tech, giving esports organizations a sponsor 
+ 39|Meowcatt|Meowcatt offers stylish keyboards and precision mice, supporting competitive players wit
+ 40|Scratch Katz|Scratch Katz produces aggressive controller and mouse designs, which makes it ideal for 
+ 41|WootWoot|WootWoot specializes in analog mechanical keyboards and usually appeals to teams looking
+ 42|Endnyet Gear|Endnyet Gear builds minimalist mice for competitive FPS, giving esports organizations a 
+ 43|FinalFaux|FinalFaux offers limited-edition ultralight mice, supporting competitive players with eq
+ 44|Redragin|Redragin produces budget gaming peripherals, which makes it ideal for player setup partn
+ 45|MYI Klutch|MYI Klutch specializes in gaming mice and input accessories and usually appeals to teams
+ 46|Azuz Tough|Azuz Tough builds rugged peripherals and entry gaming gear, giving esports organizations
+ 47|PDPips|PDPips offers controllers and console accessories, supporting competitive players with e
+ 48|Aztro Gomish|Aztro Gomish produces premium headsets and mixamps, which makes it ideal for player setu
+ 49|Skuffe|Skuffe specializes in pro controllers for esports play and usually appeals to teams look
+ 50|Elgecko|Elgecko builds capture cards and creator tools, giving esports organizations a sponsor t
+ 51|Macro Dek|Macro Dek offers macro control pads for streamers, supporting competitive players with e
+ 52|Klicky Berry|Klicky Berry produces mechanical switches and keyboards, which makes it ideal for player
+ 53|SinnHype|SinnHype specializes in high-end audio devices and usually appeals to teams looking for 
+ 54|Audio Tekkie|Audio Tekkie builds broadcast microphones and headsets, giving esports organizations a s
+ 55|Macrozoft Azurea|Macrozoft Azurea provides enterprise cloud hosting and analytics, making it a credible p
+ 56|Amazun Web Survices|Amazun Web Survices focuses on scalable servers and cloud storage and works well as an e
+ 57|Giggle Cloud|Giggle Cloud delivers data infrastructure and machine learning services, which suits org
+ 58|Syscom|Syscom is active in network hardware and secure routing, giving teams a sponsor angle ce
+ 59|Orocle|Orocle provides databases and enterprise back-end systems, making it a credible partner 
+ 60|Cloudflame|Cloudflame focuses on CDN delivery and DDoS protection and works well as an esports spon
+ 61|Widecom|Widecom delivers networking silicon and infrastructure chips, which suits organizations 
+ 62|NBM|NBM is active in enterprise systems and AI consulting, giving teams a sponsor angle cent
+ 63|Okamai|Okamai provides global edge delivery for live broadcasts, making it a credible partner f
+ 64|Kaspersec|Kaspersec focuses on cybersecurity software for gaming operations and works well as an e
+ 65|Palo-Alt Net|Palo-Alt Net delivers network security platforms, which suits organizations that want de
+ 66|VMwire|VMwire is active in virtualization and server orchestration, giving teams a sponsor angl
+ 67|ZapData|ZapData provides business software and operational dashboards, making it a credible part
+ 68|Sellforce|Sellforce focuses on CRM systems and partner management and works well as an esports spo
+ 69|Pixel Ocean|Pixel Ocean delivers developer-friendly cloud hosting, which suits organizations that wa
+ 70|Fostliink|Fostliink is active in edge delivery and caching services, giving teams a sponsor angle 
+ 71|Equanode|Equanode provides data-center colocation and connectivity, making it a credible partner 
+ 72|MungoBase|MungoBase focuses on scalable data storage for esports apps and works well as an esports
+ 73|Dottahound|Dottahound delivers monitoring and observability tools, which suits organizations that w
+ 74|Frostflake|Frostflake is active in cloud data warehousing, giving teams a sponsor angle centered on
+ 75|Atlassync|Atlassync provides workflow, ticketing, and team collaboration tools, making it a credib
+ 76|Fortnett|Fortnett focuses on firewalls and infrastructure security and works well as an esports s
+ 77|Junepier Nets|Junepier Nets delivers switching and routing for large venues, which suits organizations
+ 78|Netappz|Netappz is active in enterprise storage and backup systems, giving teams a sponsor angle
+ 79|Crimson Cap|Crimson Cap provides open-source server platforms, making it a credible partner for onli
+ 80|Vercell|Vercell focuses on fast deployment for fan-facing web apps and works well as an esports 
+ 81|MobStrike|MobStrike delivers endpoint security and threat detection, which suits organizations tha
+ 82|L Vouton|L Vouton is an apparel brand built around luxury fashion and prestige collaborations, ma
+ 83|Nykie|Nykie works in performance sportswear and team kits and suits esports organizations that
+ 84|Zar Zar|Zar Zar focuses on fast-moving streetwear collections, giving clubs a sponsor that can s
+ 85|Adidos|Adidos brings global sports apparel and footwear to the table, which makes it useful for
+ 86|Yuniklo|Yuniklo is an apparel brand built around clean everyday basics and travel wear, making i
+ 87|Poomah|Poomah works in athletic apparel with lifestyle crossover appeal and suits esports organ
+ 88|He and Em|He and Em focuses on affordable fashion drops for broad audiences, giving clubs a sponso
+ 89|Under Shield|Under Shield brings performance tops and compression gear to the table, which makes it u
+ 90|Lulumelon|Lulumelon is an apparel brand built around premium comfort wear and athleisure, making i
+ 91|Champyon|Champyon works in classic hoodies and casual sportswear and suits esports organizations 
+ 92|Balenkaga|Balenkaga focuses on high-fashion statement pieces, giving clubs a sponsor that can supp
+ 93|Goochee|Goochee brings luxury accessories and premium collabs to the table, which makes it usefu
+ 94|Nu Balany|Nu Balany is an apparel brand built around heritage sneakers and sportswear, making it a
+ 95|Kan Verse|Kan Verse works in canvas shoes and youth culture staples and suits esports organization
+ 96|Vanzz|Vanzz focuses on skate-inspired footwear and apparel, giving clubs a sponsor that can su
+ 97|Rheebok|Rheebok brings sport-lifestyle apparel and sneakers to the table, which makes it useful 
+ 98|Filly|Filly is an apparel brand built around retro sports fashion, making it a natural fit for
+ 99|Lacrost|Lacrost works in clean polo-driven lifestyle apparel and suits esports organizations tha
+100|Deezel|Deezel focuses on denim and edgy streetwear, giving clubs a sponsor that can support uni
+101|Superdri|Superdri brings logo-heavy casualwear to the table, which makes it useful for teams bala
+102|Leevies|Leevies is an apparel brand built around denim classics and everyday staples, making it 
+103|Carhard|Carhard works in workwear-inspired street fashion and suits esports organizations that w
+104|The South Phaze|The South Phaze focuses on outerwear and travel-friendly layers, giving clubs a sponsor 
+105|Columbo|Columbo brings technical outdoor apparel to the table, which makes it useful for teams b
+106|Burvane|Burvane is an apparel brand built around premium outerwear and luxury heritage fashion, 
+107|Armony Xchange|Armony Xchange works in accessible designer basics and suits esports organizations that 
+108|Off-Whyt|Off-Whyt focuses on fashion-forward streetwear collaborations, giving clubs a sponsor th
+109|NessTell|NessTell sells global snacks, sweets, and bottled drinks, making it a practical sponsor 
+110|Popsi Corp|Popsi Corp is a consumables brand known for soft drinks and popular snack foods, which f
+111|Loka-Lola|Loka-Lola offers iconic sodas and ready-to-drink beverages, giving teams an easy sponsor
+112|Mondo Lease|Mondo Lease operates in cookies, chocolates, and convenience snacks and works well for o
+113|Rad Bull|Rad Bull sells energy drinks and event marketing, making it a practical sponsor for long
+114|M-Beast|M-Beast is a consumables brand known for high-caffeine drinks for intense sessions, whic
+115|Kallogx|Kallogx offers packaged snacks and quick breakfasts, giving teams an easy sponsor catego
+116|Morz|Morz operates in chocolate bars and impulse treats and works well for organizations that
+117|G-Spark|G-Spark sells powdered energy formulas for gamers, making it a practical sponsor for lon
+118|Hyoowl|Hyoowl is a consumables brand known for ready meals and drinkable nutrition, which fits 
+119|Oreeno|Oreeno offers cream-filled cookies and dessert snacks, giving teams an easy sponsor cate
+120|Dorisdo|Dorisdo operates in bold-flavored tortilla chips and works well for organizations that w
+121|Prinlegz|Prinlegz sells stackable potato crisps, making it a practical sponsor for long scrim blo
+122|Snireks|Snireks is a consumables brand known for peanut-chocolate energy bars, which fits natura
+123|LayZee|LayZee offers classic potato chips, giving teams an easy sponsor category for content in
+124|Spryta|Spryta operates in clear lemon-lime soft drinks and works well for organizations that wa
+125|Fanda|Fanda sells fruit-flavored sodas, making it a practical sponsor for long scrim blocks, t
+126|Mtn Doo|Mtn Doo is a consumables brand known for citrus-heavy gamer energy soft drinks, which fi
+127|7UUB|7UUB offers crisp lemon-lime refreshment, giving teams an easy sponsor category for cont
+128|KitKot|KitKot operates in wafer chocolate snack bars and works well for organizations that want
+129|Hairbro|Hairbro sells gummy candies and sweets, making it a practical sponsor for long scrim blo
+130|Cheatoz|Cheatoz is a consumables brand known for cheese-flavored crunchy snacks, which fits natu
+131|Toxis|Toxis offers spicy rolled tortilla snacks, giving teams an easy sponsor category for con
+132|Missin|Missin operates in instant noodles and cup meals and works well for organizations that w
+133|Heist|Heist sells sauces and quick-meal condiments, making it a practical sponsor for long scr
+134|Sipton|Sipton is a consumables brand known for iced tea and tea beverages, which fits naturally
+135|Rektstor|Rektstor offers performance energy drinks, giving teams an easy sponsor category for con
+136|Idela|Idela creates affordable furniture for gaming rooms, making it a strong lifestyle sponso
+137|Herman Chiller|Herman Chiller specializes in ergonomic premium office seating and fits esports organiza
+138|Sacredlab|Sacredlab is known for high-end gaming chairs and desks, which makes it ideal for bootca
+139|Neonleaf|Neonleaf delivers smart lighting panels and ambiance tech, helping teams build a more pr
+140|YEDDI|YEDDI creates durable bottles, cups, and coolers, making it a strong lifestyle sponsor f
+141|Fitbot|Fitbot specializes in wearables for activity and sleep tracking and fits esports organiz
+142|Therapunch|Therapunch is known for recovery devices and muscle care tools, which makes it ideal for
+143|Moodji|Moodji delivers minimal desk goods and room accessories, helping teams build a more prem
+144|Moleskull|Moleskull creates premium notebooks and planning tools, making it a strong lifestyle spo
+145|Leggoz|Leggoz specializes in creative building kits and collectibles and fits esports organizat
+146|Phyllips Who|Phyllips Who is known for smart bulbs and room lighting control, which makes it ideal fo
+147|Snooze|Snooze delivers wireless home audio systems, helping teams build a more premium living-a
+148|Jabble|Jabble creates portable speakers and lifestyle audio, making it a strong lifestyle spons
+149|Duston|Duston specializes in premium air care and home tech and fits esports organizations that
+150|Kasioh|Kasioh is known for watches, clocks, and utility gadgets, which makes it ideal for bootc
+151|Gormin|Gormin delivers fitness watches and GPS wearables, helping teams build a more premium li
+152|Breun|Breun creates everyday electric appliances and grooming tech, making it a strong lifesty
+153|Fella|Fella specializes in stylish coffee gear and desk-friendly kettles and fits esports orga
+154|Umber|Umber is known for smart heated mugs, which makes it ideal for bootcamp interiors, creat
+155|Hydro Flops|Hydro Flops delivers insulated bottles and tumblers, helping teams build a more premium 
+156|East Oak|East Oak creates modern furniture and decor, making it a strong lifestyle sponsor for up
+157|Iron Box|Iron Box specializes in workspace seating and desks and fits esports organizations that 
+158|Groovemade|Groovemade is known for premium wooden desk accessories, which makes it ideal for bootca
+159|Bulk-in|Bulk-in delivers charging docks and home connectivity gear, helping teams build a more p
+160|Sinker|Sinker creates power banks and travel charging accessories, making it a strong lifestyle
+161|Mootant|Mootant specializes in designer Scandinavian furniture and fits esports organizations th
+162|Neverlast|Neverlast is known for fitness accessories and training gear, which makes it ideal for b
+163|Vizza|Vizza handles global payment rails and card services, giving esports organizations a spo
+164|Mustardcard|Mustardcard operates in payment processing and loyalty systems and fits teams looking fo
+165|Chaser Chaser|Chaser Chaser offers banking, treasury, and corporate finance, making it relevant for cl
+166|PayPill|PayPill focuses on online checkout and digital payments, which works well in esports whe
+167|Koinbase|Koinbase handles crypto trading and custody services, giving esports organizations a spo
+168|Lagger|Lagger operates in hardware wallets for digital assets and fits teams looking for a fina
+169|Revolloot|Revolloot offers multicurrency banking and cards, making it relevant for clubs that mana
+170|Swipe|Swipe focuses on merchant payments and billing APIs, which works well in esports where f
+171|Robbinghood|Robbinghood handles retail investing and trading apps, giving esports organizations a sp
+172|Bebit|Bebit operates in crypto exchange tools and fits teams looking for a finance partner tie
+173|Byenance|Byenance offers digital asset trading platforms, making it relevant for clubs that manag
+174|American Excess|American Excess focuses on premium credit cards and rewards, which works well in esports
+175|Disvoco|Disvoco handles consumer payment cards and banking, giving esports organizations a spons
+176|Whyse|Whyse operates in international transfers and currency exchange and fits teams looking f
+177|Skware|Skware offers merchant checkout terminals, making it relevant for clubs that manage glob
+178|Karmah|Karmah focuses on buy-now-pay-later financing, which works well in esports where fast pa
+179|Vanmo|Vanmo handles peer-to-peer payments, giving esports organizations a sponsor that aligns 
+180|NoFi|NoFi operates in digital loans, banking, and investing and fits teams looking for a fina
+181|Bonzo|Bonzo offers mobile-first banking, making it relevant for clubs that manage global spons
+182|Kroken|Kroken focuses on crypto exchange and staking, which works well in esports where fast pa
+183|AToro|AToro handles social investing and copy trading, giving esports organizations a sponsor 
+184|Kash App|Kash App operates in peer payments and cash services and fits teams looking for a financ
+185|Wzill|Wzill offers bank-linked instant transfers, making it relevant for clubs that manage glo
+186|Addy-N|Addy-N focuses on enterprise payment processing, which works well in esports where fast 
+187|Nobank|Nobank handles digital banking for mass-market customers, giving esports organizations a
+188|Phidelity|Phidelity operates in brokerage and long-term investing and fits teams looking for a fin
+189|Chuck Swab|Chuck Swab offers retail brokerage and wealth services, making it relevant for clubs tha
+190|Mega Resorts|Mega Resorts runs casino entertainment and sportsbook operations, making it a high-visib
+191|Flatter Enter|Flatter Enter works in multi-brand online wagering and suits organizations that want a b
+192|DraftKyns|DraftKyns is active in fantasy contests and sports betting, giving teams a sponsor optio
+193|Untain|Untain offers online betting platforms and casino brands, which makes it a natural if ed
+194|Ez.Bet|Ez.Bet runs esports-focused wagering, making it a high-visibility sponsor for esports ev
+195|Badway|Badway works in global sportsbook and esports odds and suits organizations that want a b
+196|0xbat|0xbat is active in international betting markets, giving teams a sponsor option built ar
+197|Staik|Staik offers crypto-led wagering and casino play, which makes it a natural if edgy fit f
+198|CS-Mulla|CS-Mulla runs skin trading and item-based deals, making it a high-visibility sponsor for
+199|DMorket|DMorket works in digital item marketplace services and suits organizations that want a b
+200|Pinnocle|Pinnocle is active in sharp odds and low-margin betting, giving teams a sponsor option b
+201|Bat365|Bat365 offers mainstream online sportsbook, which makes it a natural if edgy fit for esp
+202|FonDuel|FonDuel runs fantasy sports and betting products, making it a high-visibility sponsor fo
+203|Unibat|Unibat works in European sportsbook services and suits organizations that want a betting
+204|Barimatch|Barimatch is active in betting offers and esports exposure, giving teams a sponsor optio
+205|BetBuom|BetBuom offers CIS-focused betting and media presence, which makes it a natural if edgy 
+206|Rivolry|Rivolry runs younger esports-first betting brand, making it a high-visibility sponsor fo
+207|Thonderpick|Thonderpick works in crypto-friendly esports bookmaker and suits organizations that want
+208|Midnita|Midnita is active in modern app-based sportsbook, giving teams a sponsor option built ar
+209|Roobed|Roobed offers casino play with streamer-friendly branding, which makes it a natural if e
+210|Sportsbat|Sportsbat runs mass-market betting offers, making it a high-visibility sponsor for espor
+211|LeoVegos|LeoVegos works in mobile casino and sportsbook apps and suits organizations that want a 
+212|Bwyn|Bwyn is active in long-running online wagering brand, giving teams a sponsor option buil
+213|Batfred|Batfred offers retail and online sportsbook operations, which makes it a natural if edgy
+214|Vove|Vove runs casino and sports betting platform, making it a high-visibility sponsor for es
+215|Doelbits|Doelbits works in crypto betting with casino features and suits organizations that want 
+216|Skynport|Skynport is active in skin marketplace tied to esports culture, giving teams a sponsor o
+217|Disni|Disni operates across global entertainment franchises and family IP, making it a strong 
+218|Netfliqs|Netfliqs is tied to streaming shows, films, and originals and fits esports through share
+219|Worner Bros Discovery|Worner Bros Discovery brings film, TV, and franchise entertainment into the mix, giving 
+220|Univerzal Muzik Group|Univerzal Muzik Group works in artist catalogs and music partnerships, which makes it id
+221|Nintondo|Nintondo operates across iconic game characters and platform culture, making it a strong
+222|Bandye Namko|Bandye Namko is tied to anime, toys, and game publishing and fits esports through shared
+223|Crunchyrull|Crunchyrull brings anime streaming and fan community into the mix, giving teams a sponso
+224|Funku|Funku works in collectibles and pop-culture figures, which makes it ideal for organizati
+225|Epik Games|Epik Games operates across game platforms and creator ecosystems, making it a strong cro
+226|Rublox|Rublox is tied to user-generated worlds and youth gaming culture and fits esports throug
+227|Morvel|Morvel brings superhero storytelling and fan merchandise into the mix, giving teams a sp
+228|Dici|Dici works in comic-book heroes and entertainment licensing, which makes it ideal for or
+229|Segga|Segga operates across arcade heritage and game franchises, making it a strong crossover 
+230|Capcum|Capcum is tied to fighting games and action IP and fits esports through shared audiences
+231|Riott Gaims|Riott Gaims brings competitive titles and esports ecosystems into the mix, giving teams 
+232|Ubisuft|Ubisuft works in open-world games and franchise publishing, which makes it ideal for org
+233|BlayStation|BlayStation operates across console gaming culture and exclusives, making it a strong cr
+234|Xbux|Xbux is tied to platform services and gaming communities and fits esports through shared
+235|Toey Animashion|Toey Animashion brings anime production and licensing into the mix, giving teams a spons
+236|Sonrio|Sonrio works in cute character merchandise, which makes it ideal for organizations that 
+237|Hosbro|Hosbro operates across toys, brands, and tabletop entertainment, making it a strong cros
+238|Madtel|Madtel is tied to mass-market toys and lifestyle collectibles and fits esports through s
+239|Paramaunt Pictures|Paramaunt Pictures brings film studio franchises into the mix, giving teams a sponsor wi
+240|Soni Music|Soni Music works in artist partnerships and soundtrack promotion, which makes it ideal f
+241|Darc Horse|Darc Horse operates across comics and collectible publishing, making it a strong crossov
+242|Konomi|Konomi is tied to legacy game franchises and cards and fits esports through shared audie
+243|Adult Swym|Adult Swym brings offbeat animation and youth culture into the mix, giving teams a spons
+244|Duolyno|Duolyno supports language learning for global team communication, making it a practical 
+245|Zkillshare|Zkillshare focuses on creative courses and practical tutorials and fits teams that want 
+246|Odemy|Odemy provides broad online learning marketplace, giving clubs a sponsor category tied t
+247|Caursera|Caursera is built around career-focused academic courses, which makes it useful for smoo
+248|Aym Lab|Aym Lab supports aim training and FPS performance drills, making it a practical onboardi
+249|MosterClass|MosterClass focuses on premium lessons from known experts and fits teams that want to im
+250|Khann Academy|Khann Academy provides free foundational education, giving clubs a sponsor category tied
+251|Codecodemy|Codecodemy is built around interactive coding courses, which makes it useful for smoothe
+252|IRocing|IRocing supports sim-racing practice and competition, making it a practical onboarding s
+253|LinkadIn|LinkadIn focuses on professional networking and recruiting and fits teams that want to i
+254|Notyon|Notyon provides knowledge bases and team onboarding docs, giving clubs a sponsor categor
+255|Grommarly|Grommarly is built around writing support and communication polish, which makes it usefu
+256|Myro|Myro supports collaborative planning boards, making it a practical onboarding sponsor fo
+257|Trallo|Trallo focuses on task boards and lightweight workflow and fits teams that want to impro
+258|Slock|Slock provides team chat and operational communication, giving clubs a sponsor category 
+259|Diskord|Diskord is built around community voice, chat, and team spaces, which makes it useful fo
+260|Indid|Indid supports job discovery and hiring, making it a practical onboarding sponsor for ac
+261|Upwurk|Upwurk focuses on freelance talent sourcing and fits teams that want to improve learning
+262|Fivarr|Fivarr provides quick gig-based creative services, giving clubs a sponsor category tied 
+263|Udocity|Udocity is built around career-track tech programs, which makes it useful for smoother t
+264|Plurolsight|Plurolsight supports technical skill development, making it a practical onboarding spons
+265|DottaCamp|DottaCamp focuses on data analysis and coding practice and fits teams that want to impro
+266|Skyllsoft|Skyllsoft provides corporate training libraries, giving clubs a sponsor category tied to
+267|Rozetta Stone|Rozetta Stone is built around structured language programs, which makes it useful for sm
+268|Hiadspace|Hiadspace supports focus, stress, and mindfulness support, making it a practical onboard
+269|Todoyst|Todoyst focuses on personal task organization and fits teams that want to improve learni
+270|Obsidion|Obsidion provides private note-taking and knowledge systems, giving clubs a sponsor cate
+271|Toyoto|Toyoto builds around reliable global vehicles, making it a strong sponsor for team trave
+272|Volkzwagen represents mass-market cars with wide reach and fits esports organizations that want mobility support with a premium or aspirational image.|Volkzwagen represents mass-market cars with wide reach and fits esports organizations th
+273|Merzedes-Bens|Merzedes-Bens is known for luxury sedans and performance vehicles, giving clubs a sponso
+274|BMWare|BMWare works in driver-focused premium cars, which makes it useful for travel partnershi
+275|Teslar|Teslar builds around electric vehicles and charging tech, making it a strong sponsor for
+276|Hondo represents efficient cars and motorcycles and fits esports organizations that want mobility support with a premium or aspirational image.|Hondo represents efficient cars and motorcycles and fits esports organizations that want
+277|Hyundei|Hyundei is known for value-focused modern vehicles, giving clubs a sponsor angle tied to
+278|Foord|Foord works in pickup trucks and performance heritage, which makes it useful for travel 
+279|Audee|Audee builds around premium design-led vehicles, making it a strong sponsor for team tra
+280|Porscha represents sports cars and motorsport credibility and fits esports organizations that want mobility support with a premium or aspirational image.|Porscha represents sports cars and motorsport credibility and fits esports organizations
+281|Nissun|Nissun is known for accessible cars and performance subbrands, giving clubs a sponsor an
+282|Lexuz|Lexuz works in refined premium transport, which makes it useful for travel partnerships,
+283|Vollvo|Vollvo builds around safety-first premium vehicles, making it a strong sponsor for team 
+284|Kiya represents practical vehicles with youthful branding and fits esports organizations that want mobility support with a premium or aspirational image.|Kiya represents practical vehicles with youthful branding and fits esports organizations
+285|Chewrolet|Chewrolet is known for broad vehicle lineup and motorsport links, giving clubs a sponsor
+286|Suboru|Suboru works in all-wheel-drive cars with enthusiast appeal, which makes it useful for t
+287|Mozda|Mozda builds around driver-oriented compact vehicles, making it a strong sponsor for tea
+288|Renoult represents European mobility and motorsport history and fits esports organizations that want mobility support with a premium or aspirational image.|Renoult represents European mobility and motorsport history and fits esports organizatio
+289|Paugeot|Paugeot is known for stylish everyday vehicles, giving clubs a sponsor angle tied to mov
+290|Ferrori|Ferrori works in elite performance cars and prestige, which makes it useful for travel p
+291|Lomborghini|Lomborghini builds around extreme supercars and bold styling, making it a strong sponsor
+292|Bantley represents luxury grand touring vehicles and fits esports organizations that want mobility support with a premium or aspirational image.|Bantley represents luxury grand touring vehicles and fits esports organizations that wan
+293|Joguar|Joguar is known for performance-luxury automotive heritage, giving clubs a sponsor angle
+294|Land Roaver|Land Roaver works in SUVs and premium adventure travel, which makes it useful for travel
+295|Skodo|Skodo builds around practical fleet-friendly cars, making it a strong sponsor for team t
+296|BYDx represents electric vehicles and battery technology and fits esports organizations that want mobility support with a premium or aspirational image.|BYDx represents electric vehicles and battery technology and fits esports organizations 
+297|Gillatte|Gillatte specializes in razors and daily grooming essentials, making it a sensible spons
+298|Axex|Axex offers fragrances and body sprays, giving esports organizations an everyday-use par
+299|L'Orealle|L'Orealle operates in beauty and skincare products and works well for teams that want pr
+300|Jonson and Jonson|Jonson and Jonson develops healthcare and personal care staples, making it relevant for 
+301|Estay Loder|Estay Loder specializes in premium beauty and skincare, making it a sensible sponsor for
+302|Niwea|Niwea offers skin hydration and body care, giving esports organizations an everyday-use 
+303|Colgait Palmoliv|Colgait Palmoliv operates in oral care and household hygiene and works well for teams th
+304|Cuty|Cuty develops fragrance and beauty licensing, making it relevant for players and staff m
+305|Shisaido|Shisaido specializes in advanced skincare and cosmetics, making it a sensible sponsor fo
+306|Manzcaped|Manzcaped offers male grooming tools and trimmers, giving esports organizations an every
+307|Dowe|Dowe operates in soap, body wash, and skin care and works well for teams that want pract
+308|Olde Spice|Olde Spice develops men's deodorant and body care, making it relevant for players and st
+309|Head and Shouldrz|Head and Shouldrz specializes in anti-dandruff hair care, making it a sensible sponsor f
+310|Dowe MenKare|Dowe MenKare offers men's body and face care, giving esports organizations an everyday-u
+311|Oral-Bee|Oral-Bee operates in toothbrushes and dental devices and works well for teams that want 
+312|Crast|Crast develops toothpaste and oral hygiene, making it relevant for players and staff man
+313|Polmolive|Polmolive specializes in dish and hand care basics, making it a sensible sponsor for lon
+314|Neutrogeno|Neutrogeno offers skin cleansing and acne care, giving esports organizations an everyday
+315|Cetophil|Cetophil operates in gentle skin care for sensitive users and works well for teams that 
+316|Qarnier|Qarnier develops hair color and daily skin care, making it relevant for players and staf
+317|Pontene|Pontene specializes in shampoo and conditioner products, making it a sensible sponsor fo
+318|Degri|Degri offers deodorants and active care, giving esports organizations an everyday-use pa
+319|Rexono|Rexono operates in sweat protection and sport freshness and works well for teams that wa
+320|Biodermo|Biodermo develops dermatology-led skin care, making it relevant for players and staff ma
+321|Avino|Avino specializes in oat-based body and skin care, making it a sensible sponsor for long
+322|Cliniqua|Cliniqua offers premium allergy-tested skincare, giving esports organizations an everyda
+323|Amazun Logistics|Amazun Logistics handles last-mile delivery for online orders, making it a valuable spon
+324|UPSee|UPSee works in parcel shipping and business logistics and fits esports teams that depend
+325|Fedaxx|Fedaxx specializes in express delivery and freight, giving organizations a sponsor categ
+326|DHLX|DHLX provides international courier services, which suits clubs that constantly ship pro
+327|Ubar Eets|Ubar Eets handles on-demand meal delivery, making it a valuable sponsor for moving gear,
+328|DoorDosh|DoorDosh works in local food delivery and convenience and fits esports teams that depend
+329|Moersk|Moersk specializes in global shipping and ocean freight, giving organizations a sponsor 
+330|Kuehno Nagal|Kuehno Nagal provides supply-chain management and freight forwarding, which suits clubs 
+331|DPDex|DPDex handles regional parcel delivery, making it a valuable sponsor for moving gear, me
+332|Gluvo|Gluvo works in urban courier and food delivery and fits esports teams that depend on fas
+333|Deliveru|Deliveru specializes in restaurant delivery services, giving organizations a sponsor cat
+334|Juste Eat|Juste Eat provides food ordering marketplace, which suits clubs that constantly ship pro
+335|Postmotes|Postmotes handles local same-day delivery, making it a valuable sponsor for moving gear,
+336|Bult|Bult works in ride-hailing and urban transport and fits esports teams that depend on fas
+337|Wold|Wold specializes in app-based meal and grocery delivery, giving organizations a sponsor 
+338|ShypBob|ShypBob provides e-commerce fulfillment services, which suits clubs that constantly ship
+339|Instocart|Instocart handles grocery picking and doorstep delivery, making it a valuable sponsor fo
+340|Gupuff|Gupuff works in instant convenience item delivery and fits esports teams that depend on 
+341|ESF Express|ESF Express specializes in Asian parcel and express shipping, giving organizations a spo
+342|Avri|Avri provides consumer parcel handling, which suits clubs that constantly ship products,
+343|Yodal|Yodal handles home delivery and returns, making it a valuable sponsor for moving gear, m
+344|Hermez|Hermez works in parcel shipping and returns support and fits esports teams that depend o
+345|Rydar|Rydar specializes in fleet logistics and transport services, giving organizations a spon
+346|XPQ Logistix|XPQ Logistix provides freight brokerage and trucking, which suits clubs that constantly 
+347|DB Shanker|DB Shanker handles global cargo and contract logistics, making it a valuable sponsor for
+348|Ceiniao|Ceiniao works in e-commerce logistics networks and fits esports teams that depend on fas
+349|YewTube|YewTube reaches fans through video hosting and creator reach, making it a powerful spons
+350|Meeta|Meeta operates in social media platforms and ad tools and fits esports organizations tha
+351|Twytch|Twytch is built around live streaming for gaming audiences, giving teams a media partner
+352|Soni Interaktiv|Soni Interaktiv focuses on console publishing and platform media, which makes it especia
+353|Tenkent|Tenkent reaches fans through digital media, games, and social reach, making it a powerfu
+354|Comcost|Comcost operates in broadband, broadcast, and media distribution and fits esports organi
+355|Paramaunt Global|Paramaunt Global is built around TV, film, and streaming networks, giving teams a media 
+356|Spotifly|Spotifly focuses on audio streaming and podcasts, which makes it especially useful for f
+357|TikTawk|TikTawk reaches fans through short-form social video discovery, making it a powerful spo
+358|Canall Plus Group|Canall Plus Group operates in broadcast television and sports rights and fits esports or
+359|Dizcord|Dizcord is built around community chat and live social spaces, giving teams a media part
+360|Reddid|Reddid focuses on interest-driven communities and discussion, which makes it especially 
+361|XyroX|XyroX reaches fans through real-time social posting and trends, making it a powerful spo
+362|Snapchad|Snapchad operates in youth-focused messaging and video and fits esports organizations th
+363|Kikk|Kikk is built around live streaming with creator-friendly terms, giving teams a media pa
+364|Stiam|Stiam focuses on PC game storefront and community features, which makes it especially us
+365|Pryme Viddy|Pryme Viddy reaches fans through subscription streaming entertainment, making it a power
+366|Holu|Holu operates in TV and film streaming and fits esports organizations that want distribu
+367|Maxx|Maxx is built around premium streaming catalog, giving teams a media partner that works 
+368|ESPNix|ESPNix focuses on sports media and event coverage, which makes it especially useful for 
+369|DAZNix|DAZNix reaches fans through sports streaming subscriptions, making it a powerful sponsor
+370|NBkUniverzal|NBkUniverzal operates in broadcast networks and entertainment media and fits esports org
+371|BBSee|BBSee is built around public media production and broadcasting, giving teams a media par
+372|ByteDonce|ByteDonce focuses on algorithmic video distribution, which makes it especially useful fo
+373|Nover|Nover reaches fans through search, content, and community platforms, making it a powerfu
+374|Lyne|Lyne operates in messaging and digital content ecosystems and fits esports organizations
+375|Delto Limes|Delto Limes supports global air travel and team flights, making it a natural sponsor for
+376|Unyted Airlines|Unyted Airlines works in international routes and business travel and fits esports organ
+377|Amerikan Airlines|Amerikan Airlines offers large route networks across events, giving teams a sponsor angl
+378|Lufthonsa|Lufthonsa is active in European long-haul travel, which makes it useful for clubs balanc
+379|Emirotes|Emirotes supports premium global connections, making it a natural sponsor for qualifiers
+380|Qattar Airways|Qattar Airways works in hub-based international air travel and fits esports organization
+381|Air Fronce KML|Air Fronce KML offers European and intercontinental routes, giving teams a sponsor angle
+382|Turkesh Airlines|Turkesh Airlines is active in broad destination coverage, which makes it useful for club
+383|Bookyn.com|Bookyn.com supports hotel and trip reservations, making it a natural sponsor for qualifi
+384|Exbedia|Exbedia works in bundled flights, hotels, and cars and fits esports organizations that n
+385|AirBbn|AirBbn offers short-stay lodging and apartments, giving teams a sponsor angle tied to lo
+386|Morriott|Morriott is active in global hotel stays and rewards, which makes it useful for clubs ba
+387|Hylton|Hylton supports business and leisure accommodations, making it a natural sponsor for qua
+388|Hyott|Hyott works in premium hotels and conference travel and fits esports organizations that 
+389|Occor|Occor offers international hotels across price tiers, giving teams a sponsor angle tied 
+390|IHGee|IHGee is active in business hotels and travel programs, which makes it useful for clubs 
+391|RianAirr|RianAirr supports budget air travel across Europe, making it a natural sponsor for quali
+392|EazyJet|EazyJet works in low-cost regional flights and fits esports organizations that need effi
+393|Whizz Air|Whizz Air offers value airline for dense route networks, giving teams a sponsor angle ti
+394|Singapure Airlines|Singapure Airlines is active in premium long-haul service, which makes it useful for clu
+395|ANAir|ANAir supports Japanese international and domestic flights, making it a natural sponsor 
+396|Jopan Airlines|Jopan Airlines works in full-service travel and business routes and fits esports organiz
+397|Skysconner|Skysconner offers flight comparison and search tools, giving teams a sponsor angle tied 
+398|Aqoda|Aqoda is active in hotel booking and regional deals, which makes it useful for clubs bal
+399|Tripzy|Tripzy supports global travel planning platform, making it a natural sponsor for qualifi
+400|Tuii|Tuii works in package holidays and charter travel and fits esports organizations that ne

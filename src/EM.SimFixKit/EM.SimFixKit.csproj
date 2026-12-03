@@ -1,0 +1,7 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>EM.SimFixKit</AssemblyName>
+    <RootNamespace>EM.SimFixKit</RootNamespace>
+    <OutputPath>$(MSBuildThisFileDirectory)bin\Release\</OutputPath>
+  </PropertyGroup>
+</Project>

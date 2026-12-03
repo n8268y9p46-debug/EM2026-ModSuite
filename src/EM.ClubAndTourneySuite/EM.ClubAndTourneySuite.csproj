@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>EM.ClubAndTourneySuite</AssemblyName>
+    <RootNamespace>EM.ClubAndTourneySuite</RootNamespace>
+    <OutputPath>$(MSBuildThisFileDirectory)bin\Release\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\EM.AiBridgeProbe\EM.AiBridgeProbe.csproj" Private="false" />
+    <ProjectReference Include="..\EM.ZhAndVrsPatch\EM.ZhAndVrsPatch.csproj" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\loading_credits\*.png;..\..\assets\loading_credits\credits.txt" LogicalName="EM.ClubAndTourneySuite.LoadingCredits.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\assets\sponsors_png\custom_deepseek.png" LogicalName="EM.ClubAndTourneySuite.LoadingCredits.deepseek.png" />
+    <EmbeddedResource Include="..\..\assets\sponsors_png\custom_chatgpt.png" LogicalName="EM.ClubAndTourneySuite.LoadingCredits.gpt.png" />
+    <EmbeddedResource Include="..\..\assets\sponsors_png\custom_claude.png" LogicalName="EM.ClubAndTourneySuite.LoadingCredits.claude.png" />
+  </ItemGroup>
+</Project>

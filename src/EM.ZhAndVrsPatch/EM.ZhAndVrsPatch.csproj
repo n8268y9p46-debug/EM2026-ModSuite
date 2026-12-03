@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>EM.ZhAndVrsPatch</AssemblyName>
+    <RootNamespace>EM.ZhAndVrsPatch</RootNamespace>
+    <OutputPath>$(MSBuildThisFileDirectory)bin\Release\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\EM.AiBridgeProbe\EM.AiBridgeProbe.csproj" Private="false" />
+  </ItemGroup>
+</Project>

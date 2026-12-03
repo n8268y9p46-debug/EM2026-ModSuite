@@ -1,0 +1,150 @@
+﻿{
+    "selectedLocale":  "zh-Hans",
+    "totalKeys":  4496,
+    "missingOrSameAsEn":  26,
+    "ersKeywordHits":  11,
+    "tables":  {
+                   "Attributes":  {
+
+                                  },
+                   "Common":  {
+
+                              },
+                   "Countries":  {
+
+                                 },
+                   "Descriptions":  {
+
+                                    },
+                   "Disclaimer":  {
+
+                                  },
+                   "Emails":  {
+                                  "PlayerOfYear_Maps_few":  {
+                                                                "en":  null,
+                                                                "zh":  ""
+                                                            },
+                                  "PlayerOfYear_Maps_one":  {
+                                                                "en":  "{n} map",
+                                                                "zh":  ""
+                                                            },
+                                  "PlayerOfYear_Maps_two":  {
+                                                                "en":  null,
+                                                                "zh":  ""
+                                                            },
+                                  "PlayerOfYear_MatchMvps_few":  {
+                                                                     "en":  null,
+                                                                     "zh":  ""
+                                                                 },
+                                  "PlayerOfYear_MatchMvps_one":  {
+                                                                     "en":  "{n} match MVP award",
+                                                                     "zh":  ""
+                                                                 },
+                                  "PlayerOfYear_MatchMvps_two":  {
+                                                                     "en":  null,
+                                                                     "zh":  ""
+                                                                 },
+                                  "PlayerOfYear_TournamentMvps_few":  {
+                                                                          "en":  null,
+                                                                          "zh":  ""
+                                                                      },
+                                  "PlayerOfYear_TournamentMvps_one":  {
+                                                                          "en":  "{n} tournament MVP award",
+                                                                          "zh":  ""
+                                                                      },
+                                  "PlayerOfYear_TournamentMvps_two":  {
+                                                                          "en":  null,
+                                                                          "zh":  ""
+                                                                      },
+                                  "PlayerOfYear_Trophies_few":  {
+                                                                    "en":  null,
+                                                                    "zh":  ""
+                                                                },
+                                  "PlayerOfYear_Trophies_one":  {
+                                                                    "en":  "{n} trophy",
+                                                                    "zh":  ""
+                                                                },
+                                  "PlayerOfYear_Trophies_two":  {
+                                                                    "en":  null,
+                                                                    "zh":  ""
+                                                                },
+                                  "Retirement_Months_one":  {
+                                                                "en":  "{n} month",
+                                                                "zh":  ""
+                                                            },
+                                  "Retirement_Months_few":  {
+                                                                "en":  null,
+                                                                "zh":  ""
+                                                            },
+                                  "Retirement_Months_two":  {
+                                                                "en":  null,
+                                                                "zh":  ""
+                                                            },
+                                  "DemandRaised_Demand_Length_one":  {
+                                                                         "en":  "a contract of at least {n} month",
+                                                                         "zh":  ""
+                                                                     },
+                                  "DemandRaised_Demand_Length_two":  {
+                                                                         "en":  null,
+                                                                         "zh":  ""
+                                                                     },
+                                  "DemandRaised_Demand_Length_few":  {
+                                                                         "en":  null,
+                                                                         "zh":  ""
+                                                                     }
+                              },
+                   "MainMenu":  {
+
+                                },
+                   "MainMenuDynamic":  {
+
+                                       },
+                   "MainScene":  {
+                                     "Kit_Size_KB":  {
+                                                         "en":  "{0} KB",
+                                                         "zh":  "{0} KB"
+                                                     },
+                                     "Kit_Size_MB":  {
+                                                         "en":  "{0} MB",
+                                                         "zh":  "{0} MB"
+                                                     }
+                                 },
+                   "Months":  {
+
+                              },
+                   "Settings":  {
+
+                                },
+                   "SimTactics":  {
+
+                                  },
+                   "SimUi":  {
+                                 "creator_buttonText_late_ct_stackOnPossiblePoint":  {
+                                                                                         "en":  "Stack On Point",
+                                                                                         "zh":  "Stack On Point"
+                                                                                     },
+                                 "timeline_live":  {
+                                                       "en":  "LIVE",
+                                                       "zh":  "LIVE"
+                                                   },
+                                 "replay_size_mb":  {
+                                                        "en":  "{0} MB",
+                                                        "zh":  "{0} MB"
+                                                    },
+                                 "viewers_k":  {
+                                                   "en":  "{0}K",
+                                                   "zh":  "{0}K"
+                                               },
+                                 "viewers_m":  {
+                                                   "en":  "{0}M",
+                                                   "zh":  "{0}M"
+                                               }
+                             },
+                   "Tutorial":  {
+                                    "step_1_title":  {
+                                                         "en":  "Esports Manager 2026",
+                                                         "zh":  "Esports Manager 2026"
+                                                     }
+                                }
+               }
+}

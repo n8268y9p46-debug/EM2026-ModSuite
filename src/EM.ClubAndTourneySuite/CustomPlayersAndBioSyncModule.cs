@@ -1,0 +1,795 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using BepInEx.Logging;
+using EM.AiBridgeProbe;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.Localization.Settings;
+using UnityEngine.UI;
+
+namespace EM.ClubAndTourneySuite
+{
+    /// <summary>
+    /// Injects custom free-agent player Andrea Kimi Antonelli ("Kimi") and syncs
+    /// PlayerOverview Age and Biography birth dates with DataUser.BirthDate.
+    /// </summary>
+    public static class CustomPlayersAndBioSyncModule
+    {
+        public const string AntonelliId = "custom_player_kimi_antonelli";
+
+        private static ManualLogSource _log;
+        private static PlayerOverview _activeOverview;
+        private static string _trackedPlayerId;
+        private static DateTime _trackedBirthDate;
+        private static readonly Dictionary<string, Sprite> _portraitCache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<int, (RectTransform rect, string playerId)> _homeMemberClickTargets = new();
+        private static readonly Dictionary<string, string> _workshopPlayerIndex = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, string> _workshopStaffIndex = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, List<string>> _workshopTeamIndex = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _reportedTeamLogos = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _badTeamLogoFiles = new(StringComparer.OrdinalIgnoreCase);
+        private static bool _workshopIndexed;
+        private static bool _teamLogosAudited;
+
+        private static readonly string[] EnglishMonths =
+        {
+            "", "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
+        };
+
+        // Matches: "born January 30, 2008" / "born 30 January 2008" / "born in 2008" / "born 2008-01-30"
+        private static readonly Regex RxEnBornMonthDayYear = new(
+            @"(?<prefix>\bborn(?:\s+on)?\s+)(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4}",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxEnBornDayMonthYear = new(
+            @"(?<prefix>\bborn(?:\s+on)?\s+)\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December),?\s+\d{4}",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxEnBornIso = new(
+            @"(?<prefix>\bborn(?:\s+on)?\s+)\d{4}-\d{1,2}-\d{1,2}",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxEnBornYear = new(
+            @"(?<prefix>\bborn\s+in\s+)\d{4}\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // Matches Chinese: "生于 2006年8月25日" / "出生于2006年8月25日" / "2006年8月25日出生" / "生于2006年"
+        private static readonly Regex RxZhBornPrefixFull = new(
+            @"(?<prefix>(?:出)?生于\s*)\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxZhBornSuffixFull = new(
+            @"\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日(?<suffix>\s*出生)",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxZhBornPrefixYear = new(
+            @"(?<prefix>(?:出)?生于\s*)\d{4}\s*年(?!\s*\d)",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxZhBornSuffixYear = new(
+            @"\d{4}\s*年(?<suffix>\s*出生)",
+            RegexOptions.Compiled);
+
+        private static string CustomPlayersDir => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "AppData", "LocalLow", "NeuronaGames", "EsportsManager", "CustomAssets", "Players");
+
+        public static void Initialize(Harmony harmony, ManualLogSource log)
+        {
+            _log = log;
+            try
+            {
+                // Hook DataPlayers.InitializeInternal(IEnumerable<DataPlayer>).
+                PatchSafe(harmony, typeof(DataPlayers), nameof(DataPlayers.InitializeInternal),
+                    postfix: nameof(OnPlayersInitializedPostfix),
+                    paramTypes: new[] { typeof(Il2CppSystem.Collections.Generic.IEnumerable<DataPlayer>) });
+                PatchSafe(harmony, typeof(DataSponsors), nameof(DataSponsors.InitializeInternal),
+                    postfix: nameof(OnPlayersInitializedPostfix),
+                    paramTypes: new[] { typeof(Il2CppSystem.Collections.Generic.IEnumerable<DataSponsor>) });
+
+                // Player profile and live BirthDate sync hooks (TickLiveSync polls DataUser.BirthDate).
+                PatchSafe(harmony, typeof(PlayerOverview), nameof(PlayerOverview.Init), postfix: nameof(OnPlayerOverviewInitPostfix));
+                PatchSafe(harmony, typeof(PlayerOverview), nameof(PlayerOverview.Renew), postfix: nameof(OnPlayerOverviewRenewPostfix));
+
+                // Guarantee custom player transparent PNG portrait loads cleanly everywhere
+                PatchSafe(harmony, typeof(ImageLoader), nameof(ImageLoader.Init), postfix: nameof(OnImageLoaderInitPostfix),
+                    paramTypes: new[] { typeof(string), typeof(ImageLoaderType), typeof(bool) });
+                PatchSafe(harmony, typeof(ImageLoader), nameof(ImageLoader.OnClick), prefix: nameof(OnImageLoaderClickPrefix));
+                PatchSafe(harmony, typeof(MainWindows), nameof(MainWindows.ClickPlayer), prefix: nameof(OnMainWindowsClickPlayerPrefix),
+                    paramTypes: new[] { typeof(string) });
+                PatchSafe(harmony, typeof(HomeTeamMember), nameof(HomeTeamMember.Setup), postfix: nameof(OnHomeTeamMemberSetupEmptyPostfix),
+                    paramTypes: Type.EmptyTypes);
+                PatchSafe(harmony, typeof(HomeTeamMember), nameof(HomeTeamMember.Setup), postfix: nameof(OnHomeTeamMemberSetupPostfix),
+                    paramTypes: new[] { typeof(string), typeof(MessageTone) });
+                PatchSafe(harmony, typeof(HomeMvp), nameof(HomeMvp.Setup), postfix: nameof(OnHomeMvpSetupPostfix),
+                    paramTypes: new[] { typeof(DataMatch) });
+                PatchSafe(harmony, typeof(EmailPlayerOfYearAwardView), nameof(EmailPlayerOfYearAwardView.Fill), postfix: nameof(OnPoyAwardFillPostfix),
+                    paramTypes: new[] { typeof(PlayerOfYearAwardContent), typeof(DataPlayer) });
+                // DataTeams declares both concrete overrides directly (not inherited generic DataBase<,>)
+                PatchSafe(harmony, typeof(DataTeams), nameof(DataTeams.InitializeInternal), postfix: nameof(OnTeamsInitializedPostfix),
+                    paramTypes: new[] { typeof(Il2CppSystem.Collections.Generic.IEnumerable<DataTeam>) });
+                PatchSafe(harmony, typeof(DataTeams), nameof(DataTeams.InitializeInternal), postfix: nameof(OnTeamsInitializedPostfix),
+                    paramTypes: new[] { typeof(Il2CppSystem.Collections.Generic.IReadOnlyDictionary<string, DataTeam>) });
+
+                _log.LogInfo("[CustomPlayers] Hooked DataPlayers injection (Andrea Kimi Antonelli) + PlayerOverview BirthDate/Age live bio sync.");
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning($"[CustomPlayers] Initialize error: {ex.Message}");
+            }
+        }
+
+        private static void PatchSafe(Harmony harmony, Type t, string method, string prefix = null, string postfix = null, Type[] paramTypes = null)
+        {
+            try
+            {
+                var m = paramTypes != null ? AccessTools.Method(t, method, paramTypes) : AccessTools.Method(t, method);
+                if (m == null) { _log?.LogWarning($"[CustomPlayers] Missing {t.Name}.{method}"); return; }
+                harmony.Patch(m,
+                    prefix != null ? new HarmonyMethod(typeof(CustomPlayersAndBioSyncModule), prefix) : null,
+                    postfix != null ? new HarmonyMethod(typeof(CustomPlayersAndBioSyncModule), postfix) : null);
+            }
+            catch (Exception ex) { _log?.LogWarning($"[CustomPlayers] Patch {t.Name}.{method} failed: {ex.Message}"); }
+        }
+
+        private static bool IsZhLocale() =>
+            (LocalizationSettings.SelectedLocale?.Identifier.Code ?? "zh").StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+
+        // =====================================================================
+        // 1. INJECT ANDREA KIMI ANTONELLI AS FREE AGENT
+        // =====================================================================
+        private static void OnPlayersInitializedPostfix() => EnsureCustomPlayersInjected();
+
+        public static void EnsureCustomPlayersInjected()
+        {
+            try
+            {
+                var existing = DataPlayers.Get(AntonelliId);
+                if (existing != null)
+                {
+                    // Heal any incomplete sub-objects from earlier save injections without overwriting career/age edits!
+                    if (existing.TeamId == null) existing.TeamId = "";
+                    if (string.IsNullOrEmpty(existing.PhotoKey)) existing.PhotoKey = AntonelliId;
+                    existing.IsCustomPhoto = true;
+                    EnsurePlayerSubObjects(existing);
+                    try
+                    {
+                        if (existing._potential != null && existing._potential.HasValue && existing._potential.Value > 1.01f)
+                            existing.SetAuthoredPotential(0.94f);
+                    }
+                    catch { }
+                    return;
+                }
+
+                // Make sure database is loaded before injecting
+                var all = Il2CppListUtil.ToManaged(DataPlayers.List);
+                if (all == null || all.Count == 0) return;
+
+                var p = new DataPlayer(true);
+                p.Id = AntonelliId;
+                p.Nick = "Kimi";
+                p.Name = "Andrea Kimi";
+                p.Surname = "Antonelli";
+                p.Country = "Italy";
+                p.TeamId = ""; // Vanilla Free Agents ALWAYS use empty string "", NEVER null!
+                p.IsMale = true;
+                p.BirthDate = new Il2CppSystem.DateTime(2006, 8, 25);
+                p.PhotoKey = AntonelliId;
+                p.IsCustomPhoto = true;
+                p.MainRole = PlayerMainRole.Rifler;
+                p.SecondaryRole = PlayerSecondaryRole.None;
+                p.IsIGL = false;
+                p.Form = 94;
+                p.DaysAsFreeAgent = 1;
+                p.Retired = false;
+                p.WillRetire = false;
+                p.FromFaceIt = false;
+                p._prRating = 75; // High F1 crossover star PR recognition
+
+                p.Biography = IsZhLocale()
+                    ? "安德烈亚·基米·安东内利（Andrea Kimi Antonelli，2006年8月25日出生）是来自意大利博洛尼亚的 F1 天才车手，效力梅赛德斯-AMG 马石油车队。凭借顶级的瞬间反应速度、果敢凌厉的进攻风格、极强抗压素质与职业赛车手级体能储备，如今以自由球员身份跨界登陆 CS2 职业赛场。"
+                    : "Andrea Kimi Antonelli (born August 25, 2006) is an Italian Formula 1 prodigy from Bologna racing for Mercedes-AMG Petronas. Renowned for blistering reflexes, fearless pace, elite stress resistance, and world-class athletic conditioning, he enters the Counter-Strike 2 pro scene as a free agent.";
+
+                // Guarantee non-null MemberContract, MentalStatus, PhysicalStatus, and Attributes BEFORE DataPlayers.Add!
+                EnsurePlayerSubObjects(p);
+                try { p.SetAuthoredPotential(0.94f); } catch { }
+
+                // Calibrate attributes to F1 generational prodigy level (1-20 scale)
+                var attrs = p.Attributes;
+                if (attrs != null)
+                {
+                    SetAttr(attrs, AttributeType.Reaction, 20.0f);         // F1 300km/h start-light reflexes
+                    SetAttr(attrs, AttributeType.Eyesight, 19.0f);         // Apex vision & tracking
+                    SetAttr(attrs, AttributeType.Endurance, 19.0f);        // 2-hour Grand Prix stamina
+                    SetAttr(attrs, AttributeType.Strength, 18.0f);         // F1 G-force physical conditioning
+                    SetAttr(attrs, AttributeType.Immunity, 18.0f);         // Peak athlete health
+                    SetAttr(attrs, AttributeType.StressResistance, 17.0f); // Stepping into Hamilton's seat at 18
+                    SetAttr(attrs, AttributeType.Rifle, 17.5f);            // Raw mechanical speed
+                    SetAttr(attrs, AttributeType.Skill, 17.5f);            // Generational mechanical ceiling
+                    SetAttr(attrs, AttributeType.Productivity, 17.0f);     // Relentless sim-racing grind ethic
+                    SetAttr(attrs, AttributeType.Morale, 17.0f);           // High confidence
+                    SetAttr(attrs, AttributeType.Pistol, 16.5f);
+                    SetAttr(attrs, AttributeType.Creativity, 16.5f);       // Bold overtaking instincts
+                    SetAttr(attrs, AttributeType.Clutch, 16.0f);           // Fearless under pressure
+                    SetAttr(attrs, AttributeType.Loyalty, 16.0f);
+                    SetAttr(attrs, AttributeType.Awp, 15.0f);
+                    SetAttr(attrs, AttributeType.Teamwork, 15.0f);
+                    SetAttr(attrs, AttributeType.Grenades, 14.0f);         // Still polishing CS utility
+                    SetAttr(attrs, AttributeType.Tactic, 13.5f);           // Young prodigy still building macro
+                    SetAttr(attrs, AttributeType.Leader, 10.0f);           // Not an IGL
+                    SetAttr(attrs, AttributeType.Conflict, 4.0f);          // Humble & coachable
+                }
+
+                try { p.Initialize(); } catch { }
+                DataPlayers.Add(p);
+                _log?.LogInfo($"[CustomPlayers] Injected Free Agent: Andrea Kimi Antonelli (Nick=Kimi, Country=Italy, Born=2006-08-25, Rating={p.Rating:F1}, Pot={p.Potential:F2}, HasContractObj={p.Contract != null}).");
+                ProbeStore.RecordEvent("custom_player", $"Injected free agent Kimi (Andrea Kimi Antonelli), Rating={p.Rating:F1}");
+            }
+            catch (Exception ex)
+            {
+                _log?.LogWarning($"[CustomPlayers] Failed injecting Andrea Kimi Antonelli: {ex.Message}");
+            }
+        }
+
+        private static void EnsurePlayerSubObjects(DataPlayer p)
+        {
+            if (p == null) return;
+            try
+            {
+                if (p.Contract == null)
+                {
+                    p.Contract = new MemberContract(p);
+                    p.Contract.IsContract = false;
+                }
+                p.Contract.UserId = p.Id;
+                try { p.Contract.Initialize(p); } catch { }
+            }
+            catch { }
+
+            try
+            {
+                if (p.MentalStatus == null || p.PhysicalStatus == null)
+                    p.CreateHealthStatus();
+                if (p.MentalStatus == null)
+                    p.MentalStatus = new MentalStatus();
+                if (p.PhysicalStatus == null)
+                    p.PhysicalStatus = new PhysicalStatus(p);
+                try { p.PhysicalStatus.Initialize(p); } catch { }
+            }
+            catch { }
+
+            try
+            {
+                if (p.Attributes == null)
+                    p.FillAttributes();
+            }
+            catch { }
+        }
+
+        private static void SetAttr(Attributes attrs, AttributeType type, float val)
+        {
+            try { attrs.SetValue(type, val, true, true); } catch { }
+        }
+
+        private static bool IsCustomPlayerId(string id) =>
+            !string.IsNullOrEmpty(id) &&
+            (id.Equals(AntonelliId, StringComparison.OrdinalIgnoreCase) ||
+             id.StartsWith("custom_player_", StringComparison.OrdinalIgnoreCase));
+
+        private static bool TryOpenPlayerProfile(string playerId)
+        {
+            if (string.IsNullOrEmpty(playerId)) return false;
+            try
+            {
+                var player = DataPlayers.Get(playerId);
+                var windows = MainWindows.Instance;
+                if (player != null && windows != null)
+                {
+                    windows.SwitchWindows("Player", player, false);
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                _log?.LogWarning($"[CustomPlayers] Could not open player profile '{playerId}': {ex.Message}");
+            }
+            return false;
+        }
+
+        private static bool OnImageLoaderClickPrefix(ImageLoader __instance)
+        {
+            if (__instance == null) return true;
+            try
+            {
+                if (__instance._type != ImageLoaderType.PLAYER && __instance._lastType != ImageLoaderType.PLAYER)
+                    return true;
+                string id = !string.IsNullOrEmpty(__instance._lastId) ? __instance._lastId : __instance._link;
+                if (IsCustomPlayerId(id) && TryOpenPlayerProfile(id))
+                    return false;
+            }
+            catch { }
+            return true;
+        }
+
+        private static bool OnMainWindowsClickPlayerPrefix(string nick)
+        {
+            if (string.IsNullOrEmpty(nick)) return true;
+            try
+            {
+                if (IsCustomPlayerId(nick) && TryOpenPlayerProfile(nick))
+                    return false;
+                if (string.Equals(nick, "Kimi", StringComparison.OrdinalIgnoreCase) &&
+                    DataPlayers.Get(nick) == null &&
+                    TryOpenPlayerProfile(AntonelliId))
+                    return false;
+            }
+            catch { }
+            return true;
+        }
+
+        private static void OnHomeTeamMemberSetupEmptyPostfix(HomeTeamMember __instance)
+        {
+            if (__instance != null) BindPlayerClick(__instance.transform, "EM.ModSuite.HomeMemberClick", null);
+        }
+
+        private static void OnHomeTeamMemberSetupPostfix(HomeTeamMember __instance, string playerId)
+        {
+            if (__instance != null) BindPlayerClick(__instance.transform, "EM.ModSuite.HomeMemberClick", playerId);
+        }
+
+        private static void OnHomeMvpSetupPostfix(HomeMvp __instance, DataMatch match)
+        {
+            if (__instance == null) return;
+            string mvpId = !string.IsNullOrEmpty(__instance.imgLoader?._lastId)
+                ? __instance.imgLoader._lastId
+                : (!string.IsNullOrEmpty(__instance.imgLoader?._link) ? __instance.imgLoader._link : match?.MVPId);
+            Transform target = __instance.imgLoader?._logo != null
+                ? __instance.imgLoader._logo.rectTransform
+                : __instance.imgLoader?.transform;
+            if (target != null) BindPlayerClick(target, "EM.ModSuite.HomeMvpClick", mvpId);
+        }
+
+        private static void OnPoyAwardFillPostfix(EmailPlayerOfYearAwardView __instance, PlayerOfYearAwardContent content, DataPlayer player)
+        {
+            if (__instance == null || __instance._photo == null) return;
+            string playerId = !string.IsNullOrEmpty(player?.Id) ? player.Id : content?.PlayerId;
+            Transform target = __instance._photo._logo != null
+                ? __instance._photo._logo.rectTransform
+                : __instance._photo.transform;
+            if (target != null) BindPlayerClick(target, "EM.ModSuite.PoyPlayerClick", playerId);
+        }
+
+        private static void BindPlayerClick(Transform parent, string clickName, string playerId)
+        {
+            try
+            {
+                if (parent == null) return;
+
+                bool active = !string.IsNullOrEmpty(playerId);
+                var hitArea = parent.Find(clickName);
+                if (hitArea == null)
+                {
+                    if (!active) return;
+                    var go = new GameObject(clickName);
+                    var rect = go.AddComponent<RectTransform>();
+                    rect.SetParent(parent, false);
+                    rect.anchorMin = Vector2.zero;
+                    rect.anchorMax = Vector2.one;
+                    rect.offsetMin = rect.offsetMax = Vector2.zero;
+                    var graphic = go.AddComponent<Image>();
+                    graphic.color = Color.clear;
+                    graphic.raycastTarget = true;
+                    var button = go.AddComponent<Button>();
+                    button.transition = Selectable.Transition.None;
+                    button.navigation = new Navigation { mode = Navigation.Mode.None };
+                    int key = rect.GetInstanceID();
+                    // Register UnityAction once per button instance.
+                    button.onClick.AddListener((UnityAction)(() =>
+                    {
+                        if (_homeMemberClickTargets.TryGetValue(key, out var entry) && !string.IsNullOrEmpty(entry.playerId))
+                            TryOpenPlayerProfile(entry.playerId);
+                    }));
+                    hitArea = rect;
+                }
+
+                if (_homeMemberClickTargets.Count > 64)
+                {
+                    var deadKeys = _homeMemberClickTargets.Where(kv => kv.Value.rect == null).Select(kv => kv.Key).ToList();
+                    foreach (var dk in deadKeys) _homeMemberClickTargets.Remove(dk);
+                }
+
+                int hitKey = hitArea.GetInstanceID();
+                if (active) _homeMemberClickTargets[hitKey] = (hitArea.GetComponent<RectTransform>(), playerId);
+                else _homeMemberClickTargets.Remove(hitKey);
+
+                hitArea.SetAsLastSibling();
+                var click = hitArea.GetComponent<Button>();
+                if (click != null) click.interactable = active;
+                hitArea.gameObject.SetActive(active);
+            }
+            catch (Exception ex)
+            {
+                _log?.LogWarning($"[CustomPlayers] Could not bind player click ({clickName}): {ex.Message}");
+            }
+        }
+
+        // Fallback portrait loader for:
+        // 1) Custom players stored in CustomAssets/Players/{id}.png (e.g. Kimi Antonelli)
+        // 2) Steam Workshop portraits/staff/teams when Steam Workshop failed to mount (e.g. SteamNotRunning / VersionMismatch)
+        private static void OnImageLoaderInitPostfix(ImageLoader __instance, string id, ImageLoaderType type)
+        {
+            if (__instance == null || string.IsNullOrEmpty(id)) return;
+            try
+            {
+                if (IsCustomPlayerId(id))
+                {
+                    var sprite = LoadCustomPlayerSprite(id);
+                    if (sprite != null)
+                    {
+                        // ApplySprite preserves _link and _lastId for ImageLoader.OnClick.
+                        __instance.ApplySprite(sprite);
+                        __instance.loadedDefault = false;
+                    }
+                    return;
+                }
+
+                if (type == ImageLoaderType.TEAM)
+                {
+                    CheckTeamLogo(__instance, id);
+                    return;
+                }
+
+                // Only intervene if vanilla + active Workshop failed and fell back to the black silhouette!
+                if (!__instance.loadedDefault) return;
+                if (type != ImageLoaderType.PLAYER && type != ImageLoaderType.STAFF) return;
+
+                EnsureWorkshopIndex();
+                string filePath = ResolveWorkshopFallbackFile(id, type);
+                if (string.IsNullOrEmpty(filePath)) return;
+
+                var wsSprite = LoadSpriteFromFile(filePath);
+                if (wsSprite != null)
+                {
+                    // ApplySprite preserves _link and _lastId for ImageLoader.OnClick.
+                    __instance.ApplySprite(wsSprite);
+                    __instance.loadedDefault = false;
+                }
+            }
+            catch { }
+        }
+
+        private static void EnsureWorkshopIndex()
+        {
+            if (_workshopIndexed) return;
+            _workshopIndexed = true;
+            try
+            {
+                // Derive steamapps/workshop/content/2749950 from Application.dataPath.
+                // Application.dataPath = <steamapps>/common/Esports Manager 2026/EsportsManager_Data
+                string dataDir = Application.dataPath;
+                if (string.IsNullOrEmpty(dataDir)) return;
+                var gameDir = Directory.GetParent(dataDir);
+                var commonDir = gameDir?.Parent;
+                var steamAppsDir = commonDir?.Parent;
+                if (steamAppsDir == null) return;
+
+                string wsDir = Path.Combine(steamAppsDir.FullName, "workshop", "content", "2749950");
+                if (!Directory.Exists(wsDir)) return;
+
+                var modDirs = Directory.GetDirectories(wsDir);
+                foreach (var modDir in modDirs)
+                {
+                    IndexSubfolder(Path.Combine(modDir, "Players"), _workshopPlayerIndex);
+                    IndexSubfolder(Path.Combine(modDir, "Staffs"), _workshopStaffIndex);
+                }
+                foreach (var modDir in modDirs.OrderBy(dir => TeamPackPriority(Path.GetFileName(dir)))
+                             .ThenBy(dir => dir, StringComparer.OrdinalIgnoreCase))
+                    IndexTeamLogos(Path.Combine(modDir, "Teams"));
+                _log?.LogInfo($"[WorkshopFallback] Indexed offline Steam Workshop assets: Players={_workshopPlayerIndex.Count}, Staffs={_workshopStaffIndex.Count}, Teams={_workshopTeamIndex.Count}.");
+            }
+            catch (Exception ex)
+            {
+                _log?.LogWarning($"[WorkshopFallback] Index error: {ex.Message}");
+            }
+        }
+
+        private static void IndexSubfolder(string dir, Dictionary<string, string> target)
+        {
+            if (!Directory.Exists(dir)) return;
+            foreach (var f in Directory.GetFiles(dir))
+            {
+                string ext = Path.GetExtension(f);
+                if (!ext.Equals(".png", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string stem = Path.GetFileNameWithoutExtension(f);
+                if (!string.IsNullOrEmpty(stem) && !target.ContainsKey(stem))
+                    target[stem] = f;
+            }
+        }
+
+        private static string ResolveWorkshopFallbackFile(string id, ImageLoaderType type)
+        {
+            var dict = type == ImageLoaderType.PLAYER ? _workshopPlayerIndex : _workshopStaffIndex;
+            if (dict.Count == 0) return null;
+
+            if (dict.TryGetValue(id, out var exact)) return exact;
+
+            if (type == ImageLoaderType.PLAYER)
+            {
+                try
+                {
+                    var p = DataPlayers.Get(id);
+                    if (p != null)
+                    {
+                        if (!string.IsNullOrEmpty(p.Nick) && dict.TryGetValue(p.Nick.Trim(), out var byNick)) return byNick;
+                        if (!string.IsNullOrEmpty(p.Surname) && dict.TryGetValue(p.Surname.Trim(), out var bySur)) return bySur;
+                        string full = $"{p.Name} {p.Surname}".Trim();
+                        if (!string.IsNullOrEmpty(full) && dict.TryGetValue(full, out var byFull)) return byFull;
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        private static int TeamPackPriority(string itemId) => itemId switch
+        {
+            "3793862236" => 0, // More Women's Team Logos
+            "3790790555" => 1, // EM26 Logo Megapack
+            _ => 2,
+        };
+
+        private static void IndexTeamLogos(string directory)
+        {
+            if (!Directory.Exists(directory)) return;
+            foreach (string file in Directory.EnumerateFiles(directory).OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                string extension = Path.GetExtension(file);
+                if (!extension.Equals(".png", StringComparison.OrdinalIgnoreCase) &&
+                    !extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase) &&
+                    !extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)) continue;
+
+                string key = Path.GetFileNameWithoutExtension(file);
+                if (!_workshopTeamIndex.TryGetValue(key, out var candidates))
+                    _workshopTeamIndex[key] = candidates = new List<string>();
+                candidates.Add(file);
+            }
+        }
+
+        private static void OnTeamsInitializedPostfix()
+        {
+            _teamLogosAudited = false;
+            _reportedTeamLogos.Clear();
+        }
+
+        private static string TeamLogoKey(DataTeam team, string id) =>
+            string.IsNullOrWhiteSpace(team?.LogoKey) ? id : team.LogoKey.Trim();
+
+        private static void AuditTeamLogoKeys()
+        {
+            if (_teamLogosAudited) return;
+            try
+            {
+                var teams = Il2CppListUtil.ToManaged(DataTeams.List);
+                if (teams == null || teams.Count == 0) return;
+
+                EnsureWorkshopIndex();
+                int matches = teams.Count(team => team != null && _workshopTeamIndex.ContainsKey(TeamLogoKey(team, team.Id) ?? ""));
+                _teamLogosAudited = true;
+                _log?.LogInfo($"[TeamLogoFallback] Checked {teams.Count} teams; {matches} LogoKeys have offline Workshop candidates. Replacement runs only for placeholders.");
+            }
+            catch (Exception ex)
+            {
+                _teamLogosAudited = true;
+                _log?.LogWarning($"[TeamLogoFallback] Could not audit team LogoKeys: {ex.Message}");
+            }
+        }
+
+        private static void CheckTeamLogo(ImageLoader loader, string id)
+        {
+            try
+            {
+                AuditTeamLogoKeys();
+                var image = loader._logo;
+                if (image == null) return;
+                var displayed = image.overrideSprite ?? image.sprite;
+                if (displayed != null &&
+                    !string.Equals(displayed.name, "defaultTeam", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(displayed.name, "defaultTeam_alpha", StringComparison.OrdinalIgnoreCase)) return;
+
+                EnsureWorkshopIndex();
+                var team = DataTeams.Get(id);
+                string key = TeamLogoKey(team, id);
+                if (string.IsNullOrWhiteSpace(key) ||
+                    string.Equals(key, "defaultTeam", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(id, "defaultTeam", StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (!_workshopTeamIndex.TryGetValue(key, out var candidates))
+                {
+                    if (_reportedTeamLogos.Add(key))
+                        _log?.LogWarning($"[TeamLogoFallback] No offline image for {team?.Name ?? id} (LogoKey={key}).");
+                    return;
+                }
+
+                foreach (string file in candidates)
+                {
+                    if (_badTeamLogoFiles.Contains(file)) continue;
+                    var sprite = LoadSpriteFromFile(file);
+                    if (sprite == null)
+                    {
+                        _badTeamLogoFiles.Add(file);
+                        _log?.LogWarning($"[TeamLogoFallback] Could not read or decode {file} (LogoKey={key}).");
+                        continue;
+                    }
+
+                    // ApplySprite preserves _link and _lastId for ImageLoader.OnClick.
+                    loader.ApplySprite(sprite);
+                    loader.loadedDefault = false;
+                    if (_reportedTeamLogos.Add(key))
+                        _log?.LogInfo($"[TeamLogoFallback] Replaced placeholder for {team?.Name ?? id} (LogoKey={key}) from {file}.");
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (_reportedTeamLogos.Add(id))
+                    _log?.LogWarning($"[TeamLogoFallback] Could not check team image {id}: {ex.Message}");
+            }
+        }
+
+        private static Sprite LoadSpriteFromFile(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+            if (_portraitCache.TryGetValue(path, out var cached) && cached != null)
+                return cached;
+            try
+            {
+                var bytes = File.ReadAllBytes(path);
+                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                if (!ImageConversion.LoadImage(tex, bytes, false))
+                {
+                    UnityEngine.Object.Destroy(tex);
+                    return null;
+                }
+                tex.wrapMode = TextureWrapMode.Clamp;
+                tex.filterMode = FilterMode.Bilinear;
+                tex.name = Path.GetFileNameWithoutExtension(path) + "_ws";
+                var sp = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+                _portraitCache[path] = sp;
+                return sp;
+            }
+            catch { return null; }
+        }
+
+        private static Sprite LoadCustomPlayerSprite(string id)
+        {
+            string pngPath = Path.Combine(CustomPlayersDir, id + ".png");
+            return LoadSpriteFromFile(pngPath);
+        }
+
+        // =====================================================================
+        // 2. LIVE SYNC OF PLAYER PROFILE BIRTHDATE & AGE WITH GODPANEL / MODIFIER
+        // =====================================================================
+        private static void OnPlayerOverviewInitPostfix(PlayerOverview __instance, DataUser player)
+        {
+            if (__instance == null) return;
+            var p = player?.TryCast<DataPlayer>() ?? __instance._player;
+            if (p == null) return;
+            _activeOverview = __instance;
+            _trackedPlayerId = p.Id;
+            _trackedBirthDate = ToManagedDate(p.BirthDate);
+            SyncOverviewAndBio(__instance, p);
+        }
+
+        private static void OnPlayerOverviewRenewPostfix(PlayerOverview __instance, DataUser user)
+        {
+            if (__instance == null) return;
+            var player = user?.TryCast<DataPlayer>() ?? __instance._player;
+            if (player == null) return;
+            _activeOverview = __instance;
+            _trackedPlayerId = player.Id;
+            _trackedBirthDate = ToManagedDate(player.BirthDate);
+            SyncOverviewAndBio(__instance, player);
+        }
+
+        /// <summary>
+        /// Polled every 0.25s from SuiteUiBehaviour.Update() to catch even direct field/memory edits
+        /// by external modifiers (e.g. GodPanel / LiveEditor) while a PlayerOverview page is open.
+        /// </summary>
+        public static void TickLiveSync()
+        {
+            try
+            {
+                if (_activeOverview == null || _activeOverview.gameObject == null || !_activeOverview.gameObject.activeInHierarchy)
+                    return;
+
+                var p = _activeOverview._player;
+                if (p == null) return;
+
+                var curBd = ToManagedDate(p.BirthDate);
+                if (curBd.Year < 1900) return;
+
+                if (!string.Equals(_trackedPlayerId, p.Id, StringComparison.Ordinal) || curBd != _trackedBirthDate)
+                {
+                    _trackedPlayerId = p.Id;
+                    _trackedBirthDate = curBd;
+                    RefreshActiveOverviewLive(_activeOverview, p);
+                }
+            }
+            catch { }
+        }
+
+        private static void RefreshActiveOverviewLive(PlayerOverview overview, DataPlayer player)
+        {
+            try
+            {
+                SyncOverviewAndBio(overview, player);
+                // Re-run vanilla Renew so _age (and localized age/birthday format) updates immediately on screen!
+                overview.Renew(player);
+                SyncOverviewAndBio(overview, player);
+            }
+            catch { }
+        }
+
+        private static void SyncOverviewAndBio(PlayerOverview overview, DataPlayer player)
+        {
+            if (overview == null || player == null) return;
+            try
+            {
+                var bd = ToManagedDate(player.BirthDate);
+                if (bd.Year < 1900) return;
+
+                if (!string.IsNullOrEmpty(player.Biography))
+                {
+                    string syncedBio = SyncBirthDateInBio(player.Biography, bd);
+                    if (!string.Equals(syncedBio, player.Biography, StringComparison.Ordinal))
+                        player.Biography = syncedBio;
+                }
+
+                if (overview._biography != null && !string.IsNullOrEmpty(overview._biography.text))
+                {
+                    string syncedUi = SyncBirthDateInBio(overview._biography.text, bd);
+                    if (!string.Equals(syncedUi, overview._biography.text, StringComparison.Ordinal))
+                        overview._biography.text = syncedUi;
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// Updates any embedded birth date / birth year inside a player's biography text to match DataUser.BirthDate.
+        /// If the modifier has NOT changed BirthDate, the output is identical to the original bio.
+        /// </summary>
+        public static string SyncBirthDateInBio(string bio, DateTime bd)
+        {
+            if (string.IsNullOrEmpty(bio) || bd.Year < 1900 || bd.Year > 2200) return bio;
+            string monthEn = (bd.Month >= 1 && bd.Month <= 12) ? EnglishMonths[bd.Month] : bd.ToString("MMMM", CultureInfo.InvariantCulture);
+            string s = bio;
+
+            // English formats
+            s = RxEnBornMonthDayYear.Replace(s, m => $"{m.Groups["prefix"].Value}{monthEn} {bd.Day}, {bd.Year}");
+            s = RxEnBornDayMonthYear.Replace(s, m => $"{m.Groups["prefix"].Value}{bd.Day} {monthEn} {bd.Year}");
+            s = RxEnBornIso.Replace(s, m => $"{m.Groups["prefix"].Value}{bd:yyyy-MM-dd}");
+            s = RxEnBornYear.Replace(s, m => $"{m.Groups["prefix"].Value}{bd.Year}");
+
+            // Chinese formats
+            s = RxZhBornPrefixFull.Replace(s, m => $"{m.Groups["prefix"].Value}{bd.Year}年{bd.Month}月{bd.Day}日");
+            s = RxZhBornSuffixFull.Replace(s, m => $"{bd.Year}年{bd.Month}月{bd.Day}日{m.Groups["suffix"].Value}");
+            s = RxZhBornPrefixYear.Replace(s, m => $"{m.Groups["prefix"].Value}{bd.Year}年");
+            s = RxZhBornSuffixYear.Replace(s, m => $"{bd.Year}年{m.Groups["suffix"].Value}");
+
+            return s;
+        }
+
+        private static DateTime ToManagedDate(Il2CppSystem.DateTime d) =>
+            (d.Year >= 1900 && d.Year <= 2200) ? new DateTime(d.Year, d.Month, d.Day) : DateTime.MinValue;
+    }
+}

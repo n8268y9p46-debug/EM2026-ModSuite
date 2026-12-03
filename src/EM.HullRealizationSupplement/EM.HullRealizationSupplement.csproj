@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>HullRealizationSupplement</AssemblyName>
+    <RootNamespace>EM.HullRealizationSupplement</RootNamespace>
+    <OutputPath>$(MSBuildThisFileDirectory)bin\Release\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Strictly standalone: zero dependency on EM.Framework / EM.Core / EM.Sdk or other ModSuite plugins -->
+    <Reference Remove="EM.Framework" />
+    <Reference Remove="EM.Core" />
+    <Reference Remove="EM.Sdk" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,29 @@
+{
+  "_comment": "荣誉室奖杯第一层材质变体 + 外部 .obj 3D 模型插槽配置。把自定义 .obj（及可选同名 .png 贴图）放入 BepInEx/config/EM.ModSuite/custom_trophies/<LogoKey>.obj 即可自动替换原版 3D 模型上台！",
+  "Styles": {
+    "silver_classic": { "ColorHex": "#E2E8F0", "Metallic": 0.92, "Smoothness": 0.85, "Scale": 1.00 },
+    "dark_gold":      { "ColorHex": "#D4A438", "Metallic": 0.95, "Smoothness": 0.82, "Scale": 1.04 },
+    "ice_blue":       { "ColorHex": "#7DD3FC", "Metallic": 0.88, "Smoothness": 0.90, "Scale": 1.00 },
+    "obsidian_violet":{ "ColorHex": "#A78BFA", "Metallic": 0.90, "Smoothness": 0.88, "Scale": 1.02 },
+    "crimson_gold":   { "ColorHex": "#F87171", "Metallic": 0.90, "Smoothness": 0.84, "Scale": 1.03 },
+    "emerald_gold":   { "ColorHex": "#34D399", "Metallic": 0.88, "Smoothness": 0.85, "Scale": 1.01 }
+  },
+  "TournamentCupOverrides": {
+    "IEM Kraków": { "CupId": "T1_3", "Style": "ice_blue" },
+    "Esports World Cup": { "CupId": "T1_5", "Style": "dark_gold" },
+    "BLAST Bounty": { "CupId": "T1_0", "Style": "obsidian_violet" },
+    "BLAST Open Lisbon": { "CupId": "T1_9", "Style": "obsidian_violet" },
+    "BLAST Open Rotterdam": { "CupId": "T1_0", "Style": "ice_blue" },
+    "BLAST Rivals": { "CupId": "T1_8", "Style": "crimson_gold" },
+    "PGL Astana": { "CupId": "T1_2", "Style": "ice_blue" },
+    "PGL Belgrade": { "CupId": "T1_4", "Style": "crimson_gold" },
+    "FISSURE Playground": { "CupId": "T1_6", "Style": "obsidian_violet" },
+    "CS Asia Championships": { "CupId": "T1_5", "Style": "crimson_gold" },
+    "EPICENTER": { "CupId": "T1_5", "Style": "crimson_gold" },
+    "ELEAGUE Premier": { "CupId": "T1_7", "Style": "ice_blue" },
+    "DreamHack Masters": { "CupId": "T1_4", "Style": "dark_gold" },
+    "ECS Finals": { "CupId": "T1_1", "Style": "obsidian_violet" },
+    "Flashpoint League": { "CupId": "T1_8", "Style": "crimson_gold" },
+    "WCG World Championship": { "CupId": "T1_5", "Style": "dark_gold" }
+  }
+}

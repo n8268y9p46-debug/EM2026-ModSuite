@@ -1,0 +1,212 @@
+[
+  {
+    "Id": "jonkoping",
+    "City": "Jönköping",
+    "Country": "Sweden",
+    "ZhCity": "延雪平",
+    "Region": "EU",
+    "DefaultOrganizer": "DreamHack",
+    "IsEasterEgg": false,
+    "LogoKey": "major_jonkoping"
+  },
+  {
+    "Id": "katowice",
+    "City": "Katowice",
+    "Country": "Poland",
+    "ZhCity": "卡托维兹",
+    "Region": "EU",
+    "DefaultOrganizer": "IEM",
+    "IsEasterEgg": false,
+    "LogoKey": "major_katowice"
+  },
+  {
+    "Id": "cologne",
+    "City": "Cologne",
+    "Country": "Germany",
+    "ZhCity": "科隆",
+    "Region": "EU",
+    "DefaultOrganizer": "IEM",
+    "IsEasterEgg": false,
+    "LogoKey": "major_cologne"
+  },
+  {
+    "Id": "cluj-napoca",
+    "City": "Cluj-Napoca",
+    "Country": "Romania",
+    "ZhCity": "克卢日-纳波卡",
+    "Region": "EU",
+    "DefaultOrganizer": "PGL",
+    "IsEasterEgg": false,
+    "LogoKey": "major_cluj-napoca"
+  },
+  {
+    "Id": "columbus",
+    "City": "Columbus",
+    "Country": "United States",
+    "ZhCity": "哥伦布",
+    "Region": "NON_EU",
+    "DefaultOrganizer": "MLG",
+    "IsEasterEgg": false,
+    "LogoKey": "major_columbus"
+  },
+  {
+    "Id": "atlanta",
+    "City": "Atlanta",
+    "Country": "United States",
+    "ZhCity": "亚特兰大",
+    "Region": "NON_EU",
+    "DefaultOrganizer": "ELEAGUE",
+    "IsEasterEgg": false,
+    "LogoKey": "major_atlanta"
+  },
+  {
+    "Id": "krakow",
+    "City": "Kraków",
+    "Country": "Poland",
+    "ZhCity": "克拉科夫",
+    "Region": "EU",
+    "DefaultOrganizer": "PGL",
+    "IsEasterEgg": false,
+    "LogoKey": "major_krakow"
+  },
+  {
+    "Id": "boston",
+    "City": "Boston",
+    "Country": "United States",
+    "ZhCity": "波士顿",
+    "Region": "NON_EU",
+    "DefaultOrganizer": "ELEAGUE",
+    "IsEasterEgg": false,
+    "LogoKey": "major_boston"
+  },
+  {
+    "Id": "london",
+    "City": "London",
+    "Country": "United Kingdom",
+    "ZhCity": "伦敦",
+    "Region": "EU",
+    "DefaultOrganizer": "FACEIT",
+    "IsEasterEgg": false,
+    "LogoKey": "major_london"
+  },
+  {
+    "Id": "berlin",
+    "City": "Berlin",
+    "Country": "Germany",
+    "ZhCity": "柏林",
+    "Region": "EU",
+    "DefaultOrganizer": "StarLadder",
+    "IsEasterEgg": false,
+    "LogoKey": "major_berlin"
+  },
+  {
+    "Id": "stockholm",
+    "City": "Stockholm",
+    "Country": "Sweden",
+    "ZhCity": "斯德哥尔摩",
+    "Region": "EU",
+    "DefaultOrganizer": "PGL",
+    "IsEasterEgg": false,
+    "LogoKey": "major_stockholm"
+  },
+  {
+    "Id": "antwerp",
+    "City": "Antwerp",
+    "Country": "Belgium",
+    "ZhCity": "安特卫普",
+    "Region": "EU",
+    "DefaultOrganizer": "PGL",
+    "IsEasterEgg": false,
+    "LogoKey": "major_antwerp"
+  },
+  {
+    "Id": "rio",
+    "City": "Rio de Janeiro",
+    "Country": "Brazil",
+    "ZhCity": "里约热内卢",
+    "Region": "NON_EU",
+    "DefaultOrganizer": "IEM",
+    "IsEasterEgg": false,
+    "LogoKey": "major_rio"
+  },
+  {
+    "Id": "paris",
+    "City": "Paris",
+    "Country": "France",
+    "ZhCity": "巴黎",
+    "Region": "EU",
+    "DefaultOrganizer": "BLAST.tv",
+    "IsEasterEgg": false,
+    "LogoKey": "major_paris"
+  },
+  {
+    "Id": "copenhagen",
+    "City": "Copenhagen",
+    "Country": "Denmark",
+    "ZhCity": "哥本哈根",
+    "Region": "EU",
+    "DefaultOrganizer": "PGL",
+    "IsEasterEgg": false,
+    "LogoKey": "major_copenhagen"
+  },
+  {
+    "Id": "shanghai",
+    "City": "Shanghai",
+    "Country": "China",
+    "ZhCity": "上海",
+    "Region": "NON_EU",
+    "DefaultOrganizer": "Perfect World",
+    "IsEasterEgg": false,
+    "LogoKey": "major_shanghai"
+  },
+  {
+    "Id": "austin",
+    "City": "Austin",
+    "Country": "United States",
+    "ZhCity": "奥斯汀",
+    "Region": "NON_EU",
+    "DefaultOrganizer": "BLAST.tv",
+    "IsEasterEgg": false,
+    "LogoKey": "major_austin"
+  },
+  {
+    "Id": "budapest",
+    "City": "Budapest",
+    "Country": "Hungary",
+    "ZhCity": "布达佩斯",
+    "Region": "EU",
+    "DefaultOrganizer": "StarLadder",
+    "IsEasterEgg": false,
+    "LogoKey": "major_budapest"
+  },
+  {
+    "Id": "singapore",
+    "City": "Singapore",
+    "Country": "Singapore",
+    "ZhCity": "新加坡",
+    "Region": "NON_EU",
+    "DefaultOrganizer": "PGL",
+    "IsEasterEgg": false,
+    "LogoKey": "major_singapore"
+  },
+  {
+    "Id": "buenos-aires",
+    "City": "Buenos Aires",
+    "Country": "Argentina",
+    "ZhCity": "布宜诺斯艾利斯",
+    "Region": "NON_EU",
+    "DefaultOrganizer": "PGL",
+    "IsEasterEgg": false,
+    "LogoKey": "major_buenos-aires"
+  },
+  {
+    "Id": "las-vegas",
+    "City": "Las Vegas",
+    "Country": "United States",
+    "ZhCity": "拉斯维加斯",
+    "Region": "NON_EU",
+    "DefaultOrganizer": "BLAST.tv",
+    "IsEasterEgg": true,
+    "LogoKey": "major_las-vegas"
+  }
+]
