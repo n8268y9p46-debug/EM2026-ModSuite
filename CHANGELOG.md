@@ -208,3 +208,8 @@
 ### 2026-12-06 · 整理发布文件
 
 - 将临时 BUG 检查报告、轮次汇总和静态审计报告移出发布提交，保留本地副本，并忽略同类临时报告。
+
+### 补充修复（2026-12-06 — 新闻与二转财务邮件改为非阻塞普通新闻级别）
+
+- 修复 [SocialMediaAndNewsModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/SocialMediaAndNewsModule.cs) 与 [SellOnHooks.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnHooks.cs) 在创建游戏内邮件时误设 `email.IsActive = true` 导致右上角出现「前往邮件回复邮件」气泡并打断模拟日程推进的问题：
+  - 统一改为 `DataEmailBuilder.WithActiveState(email, false)` 并在 `email.Initialize()` 后再次保持 `email.IsActive = false`，使其与原版 `CS2 News` / `DRAFT5.gg` 新闻邮件同级（仅收件箱未读展示，绝不强制要求查阅、不阻塞「继续」按钮推进日程）。

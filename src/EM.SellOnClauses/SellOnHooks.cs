@@ -521,9 +521,11 @@ namespace EM.SellOnClauses
                 email.BodyBeforeContent = body;
                 email.BodyAfterContent = "";
                 email.Closing = "俱乐部财务与转会事务部";
-                email.IsActive = true;
+                DataEmailBuilder.WithActiveState(email, false);
+                email.IsActive = false;
                 email.IsRead = false;
                 email.Initialize();
+                email.IsActive = false;
                 DataEmails.Add(email);
             }
             catch (Exception ex)

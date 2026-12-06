@@ -487,10 +487,13 @@ namespace EM.MatchCenterAndLife
                 }
                 email.BodyAfterContent = afterSb.ToString().Trim();
                 email.Closing = "—— 可前往左侧栏「CSTV -> 发布会 & 董事会 -> 社媒广场」浏览完整网友互动与热搜榜";
-                email.IsActive = true;
+                DataEmailBuilder.WithActiveState(email, false);
+                email.IsActive = false;
                 email.IsRead = false;
 
                 try { email.Initialize(); } catch { }
+                // Re-assert non-blocking state after Initialize() so it behaves like vanilla news (never blocks Continue)
+                email.IsActive = false;
                 DataEmails.Add(email);
 
                 try
