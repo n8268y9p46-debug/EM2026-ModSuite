@@ -21,8 +21,13 @@ namespace EM.ClubAndTourneySuite
     {
         public const string AntonelliId = "custom_player_kimi_antonelli";
         public const string TaiwanMarekId = "custom_player_tw_marek";
+        public const string TaiwanFlykingId = "custom_player_tw_flykingjve";
         public const string TaiwanCrazyFaceId = "custom_player_tw_crazyface";
+        public const string TaiwanCedrikId = "custom_player_tw_cedrik";
+        public const string MacauHyperId = "custom_player_mo_hyper";
         public const string MacauRimziId = "custom_player_mo_rimzi";
+        public const string MacauAd9nId = "custom_player_mo_ad9n";
+        public const string MacauAk1noameId = "custom_player_mo_ak1noame";
 
         private static ManualLogSource _log;
         private static PlayerOverview _activeOverview;
@@ -249,176 +254,186 @@ namespace EM.ClubAndTourneySuite
                 var all = Il2CppListUtil.ToManaged(DataPlayers.List);
                 if (all == null || all.Count == 0) return;
 
-                // 1. Taiwan: Marek (Huang Tzu-Chi, born 1993-08-22; TYLOO / Wings Up / FengDa veteran IGL/Rifler).
-                //    If vanilla already contains a player named "Marek", inject CrazyFace (Sheng-Lun Zhang, GEX AWPer) instead.
-                bool hasCustomTw = DataPlayers.Get(TaiwanMarekId) != null || DataPlayers.Get(TaiwanCrazyFaceId) != null;
-                if (hasCustomTw)
-                {
-                    var exTw = DataPlayers.Get(TaiwanMarekId) ?? DataPlayers.Get(TaiwanCrazyFaceId);
-                    if (exTw != null)
-                    {
-                        if (exTw.TeamId == null) exTw.TeamId = "";
-                        EnsurePlayerSubObjects(exTw);
-                    }
-                }
-                else
-                {
-                    bool vanillaHasMarek = all.Any(x => x != null && string.Equals(x.Nick, "Marek", StringComparison.OrdinalIgnoreCase));
-                    if (!vanillaHasMarek)
-                    {
-                        var tw = new DataPlayer(true);
-                        tw.Id = TaiwanMarekId;
-                        tw.Nick = "Marek";
-                        tw.Name = "Tzu-Chi";
-                        tw.Surname = "Huang";
-                        tw.Country = "Taiwan";
-                        tw.TeamId = "";
-                        tw.IsMale = true;
-                        tw.BirthDate = new Il2CppSystem.DateTime(1993, 8, 22);
-                        tw.PhotoKey = "";
-                        tw.IsCustomPhoto = false;
-                        tw.MainRole = PlayerMainRole.Rifler;
-                        tw.SecondaryRole = PlayerSecondaryRole.None;
-                        tw.IsIGL = true;
-                        tw.Form = 74;
-                        tw.DaysAsFreeAgent = 7;
-                        tw.Retired = false;
-                        tw.WillRetire = false;
-                        tw.FromFaceIt = false;
-                        tw._prRating = 28;
-                        tw.Biography = IsZhLocale()
-                            ? "黄子齐（Marek，1993年8月22日出生）是来自中国台湾的资深 CS 职业步枪手兼指挥，曾效力 TYLOO、Invictus Gaming、Wings Up 与 FengDa Gaming 等亚洲一线及次级劲旅，以稳健的残局阅读、丰富的国际大赛履历与战术指挥能力著称。"
-                            : "Huang \"Marek\" Tzu-Chi (born August 22, 1993) is a veteran Taiwanese Counter-Strike rifler and in-game leader who has competed across Asian Tier-1 and Tier-2 circuits for TYLOO, Invictus Gaming, Wings Up, and FengDa Gaming.";
+                bool zh = IsZhLocale();
 
-                        EnsurePlayerSubObjects(tw);
-                        try { tw.SetAuthoredPotential(0.62f); } catch { }
-                        var a = tw.Attributes;
-                        if (a != null)
-                        {
-                            // Calibrated to Asian Tier-2 veteran IGL/Rifler (~11.8 rating)
-                            SetAttr(a, AttributeType.Leader, 14.5f);
-                            SetAttr(a, AttributeType.Tactic, 14.0f);
-                            SetAttr(a, AttributeType.Teamwork, 14.0f);
-                            SetAttr(a, AttributeType.Grenades, 13.5f);
-                            SetAttr(a, AttributeType.StressResistance, 13.5f);
-                            SetAttr(a, AttributeType.Clutch, 12.5f);
-                            SetAttr(a, AttributeType.Rifle, 12.0f);
-                            SetAttr(a, AttributeType.Skill, 12.0f);
-                            SetAttr(a, AttributeType.Productivity, 12.5f);
-                            SetAttr(a, AttributeType.Loyalty, 13.0f);
-                            SetAttr(a, AttributeType.Morale, 12.5f);
-                            SetAttr(a, AttributeType.Pistol, 11.5f);
-                            SetAttr(a, AttributeType.Creativity, 11.5f);
-                            SetAttr(a, AttributeType.Eyesight, 11.5f);
-                            SetAttr(a, AttributeType.Reaction, 11.0f);
-                            SetAttr(a, AttributeType.Endurance, 11.0f);
-                            SetAttr(a, AttributeType.Strength, 10.5f);
-                            SetAttr(a, AttributeType.Immunity, 11.5f);
-                            SetAttr(a, AttributeType.Awp, 9.5f);
-                            SetAttr(a, AttributeType.Conflict, 5.0f);
-                        }
-                        try { tw.Initialize(); } catch { }
-                        DataPlayers.Add(tw);
-                        _log?.LogInfo($"[CustomPlayers] Injected Taiwan Free Agent: Marek (Country=Taiwan, Rating={tw.Rating:F1}, Pot={tw.Potential:F2}).");
-                    }
-                    else
-                    {
-                        var tw = new DataPlayer(true);
-                        tw.Id = TaiwanCrazyFaceId;
-                        tw.Nick = "CrazyFace";
-                        tw.Name = "Sheng-Lun";
-                        tw.Surname = "Zhang";
-                        tw.Country = "Taiwan";
-                        tw.TeamId = "";
-                        tw.IsMale = true;
-                        tw.BirthDate = new Il2CppSystem.DateTime(1996, 11, 12);
-                        tw.PhotoKey = "";
-                        tw.IsCustomPhoto = false;
-                        tw.MainRole = PlayerMainRole.AWPer;
-                        tw.SecondaryRole = PlayerSecondaryRole.None;
-                        tw.IsIGL = false;
-                        tw.Form = 70;
-                        tw.DaysAsFreeAgent = 10;
-                        tw.Retired = false;
-                        tw.WillRetire = false;
-                        tw.FromFaceIt = false;
-                        tw._prRating = 20;
-                        tw.Biography = IsZhLocale()
-                            ? "张圣仑（CrazyFace，1996年11月12日出生）是来自中国台湾的狙击手，曾效力 GEX 等亚洲职业战队并征战多项亚太区资格赛，以果断的狙击对枪与个人爆发力闻名。"
-                            : "Sheng-Lun \"CrazyFace\" Zhang (born November 12, 1996) is a Taiwanese AWPer known for competing in Asia-Pacific regional events with rosters such as GEX.";
-
-                        EnsurePlayerSubObjects(tw);
-                        try { tw.SetAuthoredPotential(0.60f); } catch { }
-                        var a = tw.Attributes;
-                        if (a != null)
-                        {
-                            // Calibrated to Asian Tier-2/3 regional AWPer (~10.6 rating)
-                            SetAttr(a, AttributeType.Awp, 12.5f);
-                            SetAttr(a, AttributeType.Reaction, 12.0f);
-                            SetAttr(a, AttributeType.Eyesight, 11.5f);
-                            SetAttr(a, AttributeType.Skill, 11.0f);
-                            SetAttr(a, AttributeType.Pistol, 11.0f);
-                            SetAttr(a, AttributeType.Clutch, 11.0f);
-                            SetAttr(a, AttributeType.Rifle, 10.0f);
-                            SetAttr(a, AttributeType.Creativity, 10.5f);
-                            SetAttr(a, AttributeType.Teamwork, 10.5f);
-                            SetAttr(a, AttributeType.Grenades, 10.0f);
-                            SetAttr(a, AttributeType.Tactic, 10.0f);
-                            SetAttr(a, AttributeType.StressResistance, 10.5f);
-                            SetAttr(a, AttributeType.Productivity, 10.5f);
-                            SetAttr(a, AttributeType.Morale, 11.0f);
-                            SetAttr(a, AttributeType.Endurance, 10.5f);
-                            SetAttr(a, AttributeType.Strength, 10.0f);
-                            SetAttr(a, AttributeType.Immunity, 11.0f);
-                            SetAttr(a, AttributeType.Loyalty, 11.0f);
-                            SetAttr(a, AttributeType.Leader, 8.0f);
-                            SetAttr(a, AttributeType.Conflict, 6.0f);
-                        }
-                        try { tw.Initialize(); } catch { }
-                        DataPlayers.Add(tw);
-                        _log?.LogInfo($"[CustomPlayers] Injected Taiwan Free Agent: CrazyFace (Country=Taiwan, Rating={tw.Rating:F1}, Pot={tw.Potential:F2}).");
-                    }
+                // Heal Marek's Chinese name ("黄子齐" -> "黄梓旂") and PhotoKey on existing saves
+                var existingMarek = DataPlayers.Get(TaiwanMarekId);
+                if (existingMarek != null)
+                {
+                    if (existingMarek.TeamId == null) existingMarek.TeamId = "";
+                    if (string.IsNullOrEmpty(existingMarek.PhotoKey)) existingMarek.PhotoKey = TaiwanMarekId;
+                    existingMarek.IsCustomPhoto = true;
+                    if (!string.IsNullOrEmpty(existingMarek.Biography) && existingMarek.Biography.Contains("黄子齐"))
+                        existingMarek.Biography = existingMarek.Biography.Replace("黄子齐", "黄梓旂");
+                    EnsurePlayerSubObjects(existingMarek);
                 }
 
-                // 2. Macau: riMZI (Chi-Tat Lei, HLTV Macau Legend / WESG Hong Kong & Macau regional roster).
-                var exMo = DataPlayers.Get(MacauRimziId);
-                if (exMo != null)
-                {
-                    if (exMo.TeamId == null) exMo.TeamId = "";
-                    EnsurePlayerSubObjects(exMo);
-                }
-                else
-                {
-                    var mo = new DataPlayer(true);
-                    mo.Id = MacauRimziId;
-                    mo.Nick = "riMZI";
-                    mo.Name = "Chi-Tat";
-                    mo.Surname = "Lei";
-                    mo.Country = "Macau";
-                    mo.TeamId = "";
-                    mo.IsMale = true;
-                    mo.BirthDate = new Il2CppSystem.DateTime(1998, 6, 15);
-                    mo.PhotoKey = "";
-                    mo.IsCustomPhoto = false;
-                    mo.MainRole = PlayerMainRole.Rifler;
-                    mo.SecondaryRole = PlayerSecondaryRole.None;
-                    mo.IsIGL = false;
-                    mo.Form = 68;
-                    mo.DaysAsFreeAgent = 14;
-                    mo.Retired = false;
-                    mo.WillRetire = false;
-                    mo.FromFaceIt = false;
-                    mo._prRating = 12;
-                    mo.Biography = IsZhLocale()
+                // === TAIWAN (4 real players) ===
+                // 1. Marek (黄梓旂, Tzu-Chi Huang, 1993-08-22) — TYLOO / IG / Wings Up / FengDa veteran IGL/Rifler (~11.8)
+                InjectCustomRegionalPlayer(all, TaiwanMarekId, "Marek", "Tzu-Chi", "Huang", "Taiwan",
+                    new Il2CppSystem.DateTime(1993, 8, 22), PlayerMainRole.Rifler, isIgl: true,
+                    form: 74, pr: 28, potential: 0.62f, useCustomPhotoKey: true,
+                    bio: zh
+                        ? "黄梓旂（Marek，1993年8月22日出生）是来自中国台湾的资深 CS 职业步枪手兼指挥，曾效力 TYLOO、Invictus Gaming、Wings Up 与 FengDa Gaming 等亚洲一线及次级劲旅，以稳健的残局阅读、丰富的国际大赛履历与战术指挥能力著称。"
+                        : "Huang \"Marek\" Tzu-Chi (born August 22, 1993) is a veteran Taiwanese Counter-Strike rifler and in-game leader who has competed across Asian Tier-1 and Tier-2 circuits for TYLOO, Invictus Gaming, Wings Up, and FengDa Gaming.",
+                    attrsSetter: a =>
+                    {
+                        SetAttr(a, AttributeType.Leader, 14.5f);
+                        SetAttr(a, AttributeType.Tactic, 14.0f);
+                        SetAttr(a, AttributeType.Teamwork, 14.0f);
+                        SetAttr(a, AttributeType.Grenades, 13.5f);
+                        SetAttr(a, AttributeType.StressResistance, 13.5f);
+                        SetAttr(a, AttributeType.Clutch, 12.5f);
+                        SetAttr(a, AttributeType.Rifle, 12.0f);
+                        SetAttr(a, AttributeType.Skill, 12.0f);
+                        SetAttr(a, AttributeType.Productivity, 12.5f);
+                        SetAttr(a, AttributeType.Loyalty, 13.0f);
+                        SetAttr(a, AttributeType.Morale, 12.5f);
+                        SetAttr(a, AttributeType.Pistol, 11.5f);
+                        SetAttr(a, AttributeType.Creativity, 11.5f);
+                        SetAttr(a, AttributeType.Eyesight, 11.5f);
+                        SetAttr(a, AttributeType.Reaction, 11.0f);
+                        SetAttr(a, AttributeType.Endurance, 11.0f);
+                        SetAttr(a, AttributeType.Strength, 10.5f);
+                        SetAttr(a, AttributeType.Immunity, 11.5f);
+                        SetAttr(a, AttributeType.Awp, 9.5f);
+                        SetAttr(a, AttributeType.Conflict, 5.0f);
+                    });
+
+                // 2. FlykingJVE (卓子翔, Tzu-Hsiang Cho, 2002-11-18) — Taiwan CS2 player/analyst, WESG Greater China / OS E-sports (~10.5)
+                InjectCustomRegionalPlayer(all, TaiwanFlykingId, "FlykingJVE", "Tzu-Hsiang", "Cho", "Taiwan",
+                    new Il2CppSystem.DateTime(2002, 11, 18), PlayerMainRole.Rifler, isIgl: true,
+                    form: 72, pr: 18, potential: 0.68f, useCustomPhotoKey: true,
+                    bio: zh
+                        ? "卓子翔（FlykingJVE，2002年11月18日出生）是来自中国台湾的年轻 CS 职业选手兼战术分析师，曾代表 ahq、OS E-sports、Deep Cross Gaming 等战队出战 WESG 大中华区总决赛及多项亚太赛事，擅长战术复盘、道具配合与团队指挥。"
+                        : "Cho \"FlykingJVE\" Tzu-Hsiang (born November 18, 2002) is a Taiwanese Counter-Strike player and tactical analyst who has competed in WESG Greater China Finals and Asia-Pacific circuits with ahq, OS E-sports, and Deep Cross Gaming.",
+                    attrsSetter: a =>
+                    {
+                        SetAttr(a, AttributeType.Tactic, 12.5f);
+                        SetAttr(a, AttributeType.Teamwork, 12.0f);
+                        SetAttr(a, AttributeType.Grenades, 12.0f);
+                        SetAttr(a, AttributeType.Leader, 11.5f);
+                        SetAttr(a, AttributeType.Productivity, 12.0f);
+                        SetAttr(a, AttributeType.Creativity, 11.0f);
+                        SetAttr(a, AttributeType.Rifle, 10.6f);
+                        SetAttr(a, AttributeType.Skill, 10.5f);
+                        SetAttr(a, AttributeType.Reaction, 10.8f);
+                        SetAttr(a, AttributeType.Eyesight, 10.8f);
+                        SetAttr(a, AttributeType.Clutch, 10.5f);
+                        SetAttr(a, AttributeType.Pistol, 10.2f);
+                        SetAttr(a, AttributeType.StressResistance, 10.8f);
+                        SetAttr(a, AttributeType.Morale, 11.5f);
+                        SetAttr(a, AttributeType.Endurance, 11.0f);
+                        SetAttr(a, AttributeType.Strength, 10.0f);
+                        SetAttr(a, AttributeType.Immunity, 11.5f);
+                        SetAttr(a, AttributeType.Loyalty, 11.5f);
+                        SetAttr(a, AttributeType.Awp, 8.5f);
+                        SetAttr(a, AttributeType.Conflict, 4.5f);
+                    });
+
+                // 3. Crazyface (张圣仑, Sheng-Lun Zhang, 1999-11-26) — Taiwan AWPer, GEX / eXTREMESLAND 2018 (~10.6)
+                InjectCustomRegionalPlayer(all, TaiwanCrazyFaceId, "Crazyface", "Sheng-Lun", "Zhang", "Taiwan",
+                    new Il2CppSystem.DateTime(1999, 11, 26), PlayerMainRole.AWPer, isIgl: false,
+                    form: 70, pr: 20, potential: 0.64f, useCustomPhotoKey: true,
+                    bio: zh
+                        ? "张圣仑（Crazyface，1999年11月26日出生）是来自中国台湾的职业狙击手，曾效力 GEX 等亚洲战队并出战 eXTREMESLAND 极限之地等亚太线下大赛，以凌厉的狙击对枪与瞬间爆发力著称。"
+                        : "Sheng-Lun \"Crazyface\" Zhang (born November 26, 1999) is a Taiwanese AWPer known for competing in Asia-Pacific LAN events such as eXTREMESLAND with GEX.",
+                    attrsSetter: a =>
+                    {
+                        SetAttr(a, AttributeType.Awp, 12.5f);
+                        SetAttr(a, AttributeType.Reaction, 12.0f);
+                        SetAttr(a, AttributeType.Eyesight, 11.5f);
+                        SetAttr(a, AttributeType.Skill, 11.0f);
+                        SetAttr(a, AttributeType.Pistol, 11.0f);
+                        SetAttr(a, AttributeType.Clutch, 11.0f);
+                        SetAttr(a, AttributeType.Rifle, 10.0f);
+                        SetAttr(a, AttributeType.Creativity, 10.5f);
+                        SetAttr(a, AttributeType.Teamwork, 10.5f);
+                        SetAttr(a, AttributeType.Grenades, 10.0f);
+                        SetAttr(a, AttributeType.Tactic, 10.0f);
+                        SetAttr(a, AttributeType.StressResistance, 10.5f);
+                        SetAttr(a, AttributeType.Productivity, 10.5f);
+                        SetAttr(a, AttributeType.Morale, 11.0f);
+                        SetAttr(a, AttributeType.Endurance, 10.5f);
+                        SetAttr(a, AttributeType.Strength, 10.0f);
+                        SetAttr(a, AttributeType.Immunity, 11.0f);
+                        SetAttr(a, AttributeType.Loyalty, 11.0f);
+                        SetAttr(a, AttributeType.Leader, 8.0f);
+                        SetAttr(a, AttributeType.Conflict, 6.0f);
+                    });
+
+                // 4. Cedrik (陈子岸, Tzu-An Chen, 1989-07-29) — Taiwan veteran Rifler/IGL, Sad Story / WESG Greater China 2019 (~10.0)
+                InjectCustomRegionalPlayer(all, TaiwanCedrikId, "Cedrik", "Tzu-An", "Chen", "Taiwan",
+                    new Il2CppSystem.DateTime(1989, 7, 29), PlayerMainRole.Rifler, isIgl: true,
+                    form: 68, pr: 15, potential: 0.52f, useCustomPhotoKey: true,
+                    bio: zh
+                        ? "陈子岸（Cedrik，1989年7月29日出生）是来自中国台湾的资深 CS 老将步枪手兼指挥，曾随 Sad Story 等队伍征战 WESG 大中华区总决赛及多项亚太区域赛事，比赛经验极为老道。"
+                        : "Tzu-An \"Cedrik\" Chen (born July 29, 1989) is a veteran Taiwanese Counter-Strike rifler and in-game leader who competed in the WESG Greater China Finals and regional Asia-Pacific tournaments.",
+                    attrsSetter: a =>
+                    {
+                        SetAttr(a, AttributeType.Leader, 12.2f);
+                        SetAttr(a, AttributeType.Tactic, 12.0f);
+                        SetAttr(a, AttributeType.Teamwork, 11.8f);
+                        SetAttr(a, AttributeType.StressResistance, 11.8f);
+                        SetAttr(a, AttributeType.Grenades, 11.2f);
+                        SetAttr(a, AttributeType.Clutch, 11.0f);
+                        SetAttr(a, AttributeType.Rifle, 10.0f);
+                        SetAttr(a, AttributeType.Skill, 9.8f);
+                        SetAttr(a, AttributeType.Pistol, 9.8f);
+                        SetAttr(a, AttributeType.Creativity, 10.0f);
+                        SetAttr(a, AttributeType.Productivity, 10.5f);
+                        SetAttr(a, AttributeType.Morale, 11.0f);
+                        SetAttr(a, AttributeType.Eyesight, 9.5f);
+                        SetAttr(a, AttributeType.Reaction, 9.2f);
+                        SetAttr(a, AttributeType.Endurance, 9.5f);
+                        SetAttr(a, AttributeType.Strength, 9.5f);
+                        SetAttr(a, AttributeType.Immunity, 10.5f);
+                        SetAttr(a, AttributeType.Loyalty, 12.5f);
+                        SetAttr(a, AttributeType.Awp, 8.2f);
+                        SetAttr(a, AttributeType.Conflict, 4.5f);
+                    });
+
+                // === MACAU (4 real players) ===
+                // 5. hyper (洪俊华, Chon-Wa Hong, HLTV #18184) — Macau Legend core, WESG 2019 Macau Station champion & Greater China Finals (~9.8)
+                InjectCustomRegionalPlayer(all, MacauHyperId, "hyper", "Chon-Wa", "Hong", "Macau",
+                    new Il2CppSystem.DateTime(1997, 4, 12), PlayerMainRole.AWPer, isIgl: false,
+                    form: 71, pr: 14, potential: 0.60f, useCustomPhotoKey: true,
+                    bio: zh
+                        ? "洪俊华（hyper，1997年4月12日出生）是来自中国澳门的 CS 职业选手，HLTV 登记为 Macau Legend 核心成员，曾随队蝉联 WESG 2019 澳门站冠军并出战 WESG 大中华区总决赛及南通丝绸之路邀请赛。"
+                        : "Chon-Wa \"hyper\" Hong (born April 12, 1997) is a Macanese Counter-Strike player who starred for Macau Legend, winning the WESG 2019 Macau Station and competing in the WESG Greater China Regional Finals.",
+                    attrsSetter: a =>
+                    {
+                        SetAttr(a, AttributeType.Awp, 11.0f);
+                        SetAttr(a, AttributeType.Rifle, 10.4f);
+                        SetAttr(a, AttributeType.Reaction, 10.8f);
+                        SetAttr(a, AttributeType.Eyesight, 10.5f);
+                        SetAttr(a, AttributeType.Skill, 10.3f);
+                        SetAttr(a, AttributeType.Clutch, 10.2f);
+                        SetAttr(a, AttributeType.Pistol, 10.0f);
+                        SetAttr(a, AttributeType.Teamwork, 10.0f);
+                        SetAttr(a, AttributeType.Grenades, 9.6f);
+                        SetAttr(a, AttributeType.Tactic, 9.5f);
+                        SetAttr(a, AttributeType.Creativity, 9.8f);
+                        SetAttr(a, AttributeType.StressResistance, 10.0f);
+                        SetAttr(a, AttributeType.Productivity, 10.2f);
+                        SetAttr(a, AttributeType.Morale, 11.0f);
+                        SetAttr(a, AttributeType.Endurance, 10.2f);
+                        SetAttr(a, AttributeType.Strength, 9.8f);
+                        SetAttr(a, AttributeType.Immunity, 10.5f);
+                        SetAttr(a, AttributeType.Loyalty, 11.5f);
+                        SetAttr(a, AttributeType.Leader, 8.2f);
+                        SetAttr(a, AttributeType.Conflict, 5.2f);
+                    });
+
+                // 6. riMZI (李志达, Chi-Tat Lei) — HLTV Macau Legend rifler (~9.4)
+                InjectCustomRegionalPlayer(all, MacauRimziId, "riMZI", "Chi-Tat", "Lei", "Macau",
+                    new Il2CppSystem.DateTime(1998, 6, 15), PlayerMainRole.Rifler, isIgl: false,
+                    form: 68, pr: 12, potential: 0.58f, useCustomPhotoKey: true,
+                    bio: zh
                         ? "李志达（riMZI，1998年6月15日出生）是来自中国澳门的 CS 职业步枪手，曾代表 Macau Legend 征战 WESG 港澳区预选赛及多项港澳地区线下赛事，是澳门本土极具代表性的职业选手之一。"
-                        : "Chi-Tat \"riMZI\" Lei (born June 15, 1998) is a Macanese Counter-Strike rifler who represented Macau Legend in WESG Hong Kong & Macau qualifiers and regional LAN events.";
-
-                    EnsurePlayerSubObjects(mo);
-                    try { mo.SetAuthoredPotential(0.58f); } catch { }
-                    var a = mo.Attributes;
-                    if (a != null)
+                        : "Chi-Tat \"riMZI\" Lei (born June 15, 1998) is a Macanese Counter-Strike rifler who represented Macau Legend in WESG Hong Kong & Macau qualifiers and regional LAN events.",
+                    attrsSetter: a =>
                     {
-                        // Calibrated to Hong Kong / Macau Tier-3 regional pro (~9.4 rating)
                         SetAttr(a, AttributeType.Rifle, 10.2f);
                         SetAttr(a, AttributeType.Skill, 9.8f);
                         SetAttr(a, AttributeType.Reaction, 10.0f);
@@ -439,16 +454,144 @@ namespace EM.ClubAndTourneySuite
                         SetAttr(a, AttributeType.Awp, 8.0f);
                         SetAttr(a, AttributeType.Leader, 7.8f);
                         SetAttr(a, AttributeType.Conflict, 5.5f);
-                    }
-                    try { mo.Initialize(); } catch { }
-                    DataPlayers.Add(mo);
-                    _log?.LogInfo($"[CustomPlayers] Injected Macau Free Agent: riMZI (Country=Macau, Rating={mo.Rating:F1}, Pot={mo.Potential:F2}).");
-                }
+                    });
+
+                // 7. ad9N (何文谦, Man-Him Ho) — HLTV Macau Legend support/rifler, WESG 2019 Greater China Finals (~9.1)
+                InjectCustomRegionalPlayer(all, MacauAd9nId, "ad9N", "Man-Him", "Ho", "Macau",
+                    new Il2CppSystem.DateTime(1998, 9, 20), PlayerMainRole.Rifler, isIgl: false,
+                    form: 67, pr: 10, potential: 0.56f, useCustomPhotoKey: true,
+                    bio: zh
+                        ? "何文谦（ad9N，1998年9月20日出生）是来自中国澳门的 CS 职业辅助步枪手，曾代表 Macau Legend 出战 WESG 2019 大中华区总决赛及港澳区域赛事，以扎实道具协同与团队补枪见长。"
+                        : "Man-Him \"ad9N\" Ho (born September 20, 1998) is a Macanese Counter-Strike support rifler who competed for Macau Legend in the WESG 2019 Greater China Finals.",
+                    attrsSetter: a =>
+                    {
+                        SetAttr(a, AttributeType.Teamwork, 10.4f);
+                        SetAttr(a, AttributeType.Grenades, 10.2f);
+                        SetAttr(a, AttributeType.Rifle, 9.5f);
+                        SetAttr(a, AttributeType.Skill, 9.3f);
+                        SetAttr(a, AttributeType.Tactic, 9.4f);
+                        SetAttr(a, AttributeType.Clutch, 9.4f);
+                        SetAttr(a, AttributeType.Reaction, 9.4f);
+                        SetAttr(a, AttributeType.Eyesight, 9.4f);
+                        SetAttr(a, AttributeType.Pistol, 9.2f);
+                        SetAttr(a, AttributeType.Creativity, 9.0f);
+                        SetAttr(a, AttributeType.StressResistance, 9.6f);
+                        SetAttr(a, AttributeType.Productivity, 9.8f);
+                        SetAttr(a, AttributeType.Morale, 10.5f);
+                        SetAttr(a, AttributeType.Endurance, 9.8f);
+                        SetAttr(a, AttributeType.Strength, 9.2f);
+                        SetAttr(a, AttributeType.Immunity, 10.2f);
+                        SetAttr(a, AttributeType.Loyalty, 11.8f);
+                        SetAttr(a, AttributeType.Awp, 7.6f);
+                        SetAttr(a, AttributeType.Leader, 8.0f);
+                        SetAttr(a, AttributeType.Conflict, 4.8f);
+                    });
+
+                // 8. Ak1noame — First documented Macau-based CS2 LAN player (Vulpini Gaming, ZOWIE Prodigy Series, TomorrowLAN) (~8.8, higher youth potential 0.66)
+                InjectCustomRegionalPlayer(all, MacauAk1noameId, "Ak1noame", "Ka-Hou", "Chan", "Macau",
+                    new Il2CppSystem.DateTime(2004, 5, 14), PlayerMainRole.Rifler, isIgl: false,
+                    form: 72, pr: 10, potential: 0.66f, useCustomPhotoKey: true,
+                    bio: zh
+                        ? "Ak1noame（2004年5月14日出生）是来自中国澳门的新生代 CS2 职业步枪手，曾效力 Vulpini Gaming 征战 ZOWIE Prodigy Series 等港澳区赛事，被港澳 CS 媒体 TomorrowLAN 记录为首位登上 CS2 线下赛舞台的澳门本土选手。"
+                        : "Ak1noame (born May 14, 2004) is a rising Macanese Counter-Strike 2 rifler who competed with Vulpini Gaming in the ZOWIE Prodigy Series and was highlighted by TomorrowLAN as the first Macau-based CS2 player to reach a LAN stage.",
+                    attrsSetter: a =>
+                    {
+                        SetAttr(a, AttributeType.Reaction, 10.4f);
+                        SetAttr(a, AttributeType.Skill, 9.8f);
+                        SetAttr(a, AttributeType.Rifle, 9.8f);
+                        SetAttr(a, AttributeType.Eyesight, 9.8f);
+                        SetAttr(a, AttributeType.Pistol, 9.4f);
+                        SetAttr(a, AttributeType.Creativity, 9.4f);
+                        SetAttr(a, AttributeType.Clutch, 9.0f);
+                        SetAttr(a, AttributeType.Teamwork, 9.0f);
+                        SetAttr(a, AttributeType.Grenades, 8.8f);
+                        SetAttr(a, AttributeType.Tactic, 8.5f);
+                        SetAttr(a, AttributeType.StressResistance, 9.0f);
+                        SetAttr(a, AttributeType.Productivity, 10.2f);
+                        SetAttr(a, AttributeType.Morale, 11.0f);
+                        SetAttr(a, AttributeType.Endurance, 10.5f);
+                        SetAttr(a, AttributeType.Strength, 9.5f);
+                        SetAttr(a, AttributeType.Immunity, 11.0f);
+                        SetAttr(a, AttributeType.Loyalty, 10.5f);
+                        SetAttr(a, AttributeType.Awp, 8.0f);
+                        SetAttr(a, AttributeType.Leader, 7.2f);
+                        SetAttr(a, AttributeType.Conflict, 5.5f);
+                    });
             }
             catch (Exception ex)
             {
                 _log?.LogWarning($"[CustomPlayers] Failed injecting Taiwan/Macau players: {ex.Message}");
             }
+        }
+
+        private static void InjectCustomRegionalPlayer(
+            List<DataPlayer> all,
+            string id,
+            string nick,
+            string firstName,
+            string surname,
+            string country,
+            Il2CppSystem.DateTime birthDate,
+            PlayerMainRole role,
+            bool isIgl,
+            int form,
+            int pr,
+            float potential,
+            bool useCustomPhotoKey,
+            string bio,
+            Action<Attributes> attrsSetter)
+        {
+            var existing = DataPlayers.Get(id);
+            if (existing != null)
+            {
+                if (existing.TeamId == null) existing.TeamId = "";
+                if (useCustomPhotoKey && string.IsNullOrEmpty(existing.PhotoKey))
+                {
+                    existing.PhotoKey = id;
+                    existing.IsCustomPhoto = true;
+                }
+                EnsurePlayerSubObjects(existing);
+                return;
+            }
+
+            // Skip if vanilla/Workshop already has a player with the exact same Nick in the same country (or globally for unique nicks)
+            bool dup = all.Any(x => x != null &&
+                                    string.Equals(x.Nick, nick, StringComparison.OrdinalIgnoreCase) &&
+                                    (string.Equals(x.Country, country, StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(x.Surname, surname, StringComparison.OrdinalIgnoreCase)));
+            if (dup) return;
+
+            var p = new DataPlayer(true);
+            p.Id = id;
+            p.Nick = nick;
+            p.Name = firstName;
+            p.Surname = surname;
+            p.Country = country;
+            p.TeamId = "";
+            p.IsMale = true;
+            p.BirthDate = birthDate;
+            p.PhotoKey = useCustomPhotoKey ? id : "";
+            p.IsCustomPhoto = useCustomPhotoKey;
+            p.MainRole = role;
+            p.SecondaryRole = PlayerSecondaryRole.None;
+            p.IsIGL = isIgl;
+            p.Form = form;
+            p.DaysAsFreeAgent = 7;
+            p.Retired = false;
+            p.WillRetire = false;
+            p.FromFaceIt = false;
+            p._prRating = pr;
+            p.Biography = bio;
+
+            EnsurePlayerSubObjects(p);
+            try { p.SetAuthoredPotential(potential); } catch { }
+            if (p.Attributes != null && attrsSetter != null)
+                attrsSetter(p.Attributes);
+
+            try { p.Initialize(); } catch { }
+            DataPlayers.Add(p);
+            all.Add(p);
+            _log?.LogInfo($"[CustomPlayers] Injected {country} Free Agent: {nick} ({firstName} {surname}, Rating={p.Rating:F1}, Pot={p.Potential:F2}).");
         }
 
         private static void EnsurePlayerSubObjects(DataPlayer p)

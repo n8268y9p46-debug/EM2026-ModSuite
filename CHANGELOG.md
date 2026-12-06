@@ -314,3 +314,14 @@
     - **中国澳门（`Macau`）**：**riMZI**（李志达，1998-06-15，Rifler，Macau Legend / WESG 港澳区代表选手；定位港澳地区 T3 职业步枪手，综合评分约 `9.4`，潜力 `0.58`，PR `12`）。
   - 优化 `OnImageLoaderInitPostfix`：自定义选手若本地无专用 PNG 头像时不再提前短路，允许自动走 `WorkshopFallback` 按昵称匹配工坊头像包。
 - **构建与三方同步**：`EM.ClubAndTourneySuite.dll`（`5444638915C0E776...`）、`EM.ZhAndVrsPatch.dll`（`B4352F56DD343297...`）、`HullMatchCenterAndLife.dll`（`396832E884EE5234...`，含上一轮小分/BO3权重更新）均已完成工作区 / 游戏插件目录 / `Release` 三方同步与 SHA-256 一致性校验。
+
+
+## 2026-12-06（更正 Marek 中文名「黄梓旂」、扩充台湾/澳门真实选手至 8 人并生成透明通道头像）
+
+- **`EM.ClubAndTourneySuite`（[CustomPlayersAndBioSyncModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/CustomPlayersAndBioSyncModule.cs)）**：
+  - 更正 `Marek` 中文名为 **黄梓旂**（含老存档简介自动修正 `黄子齐` → `黄梓旂`）。
+  - 扩充中国台湾与澳门自由球员至 **8 位真实选手**（老存档自动补注、带防重名校验）：
+    - **中国台湾（4 人）**：**Marek**（黄梓旂，1993-08-22，Rifler/IGL，~11.8）、**FlykingJVE**（卓子翔，2002-11-18，Rifler/IGL，~10.5，潜力 0.68）、**Crazyface**（张圣仑，1999-11-26，AWPer，~10.6）、**Cedrik**（陈子岸，1989-07-29，Rifler/IGL，~10.0）。
+    - **中国澳门（4 人）**：**hyper**（洪俊华，HLTV #18184，Macau Legend，AWPer，~9.8）、**riMZI**（李志达，Macau Legend，Rifler，~9.4）、**ad9N**（何文谦，Macau Legend，Rifler，~9.1）、**Ak1noame**（澳门首位 CS2 线下赛选手，Vulpini Gaming，2004-05-14，Rifler，~8.8，潜力 0.66）。
+  - 头像透明通道（`CustomAssets\Players\`）：已生成 `custom_player_tw_marek.png`（512×512 RGBA 透明抠图，源自工坊 `Staffs\Marek.png`）与 `custom_player_tw_crazyface.png`（512×512 RGBA 羽化透明半身像，源自 eXTREMESLAND 2018 存档实拍）；其余选手均已开启 `PhotoKey = id`，放入对应 PNG 即自动生效。
+- **构建状态**：`EM.ClubAndTourneySuite.dll` `Release` 编译 `0` 警告 `0` 错误，已同步至 `Release` 包（检测到游戏运行中，待关闭游戏后同步至游戏目录）。
