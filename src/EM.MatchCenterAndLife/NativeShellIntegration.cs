@@ -128,7 +128,7 @@ namespace EM.MatchCenterAndLife
             {
                 bool isDrag = _hasMouseDownPos && Vector2.Distance(_mouseDownPos, (Vector2)Input.mousePosition) > 14f;
                 _hasMouseDownPos = false;
-                if (!isDrag && !IsHighPriorityOverlayOpen())
+                if (!isDrag)
                 {
                     if (!TryHandleDirectPopupInterviewClick())
                         TryHandleDirectHomeLiveClick();
@@ -211,7 +211,7 @@ namespace EM.MatchCenterAndLife
                          RectTransformUtility.RectangleContainsScreenPoint(_homeLiveCardRt, mouse, cam))
                     hit = true;
 
-                if (hit)
+                if (hit && !IsHighPriorityOverlayOpen())
                 {
                     MatchCenterPlugin.LogSource?.LogInfo("[HullMatchCenter] Home live button triggered via direct screen-rect click.");
                     OpenCstvHub(1);
@@ -558,6 +558,7 @@ namespace EM.MatchCenterAndLife
                     Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
                     if (RectTransformUtility.RectangleContainsScreenPoint(_preMatchInterviewBtnRt, pos, cam))
                     {
+                        if (IsHighPriorityOverlayOpen()) return false;
                         TriggerPreMatchInterviewFromPopup();
                         return true;
                     }
@@ -568,6 +569,7 @@ namespace EM.MatchCenterAndLife
                     Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
                     if (RectTransformUtility.RectangleContainsScreenPoint(_postMatchInterviewBtnRt, pos, cam))
                     {
+                        if (IsHighPriorityOverlayOpen()) return false;
                         TriggerPostMatchInterviewFromPopup();
                         return true;
                     }

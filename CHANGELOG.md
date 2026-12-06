@@ -269,3 +269,10 @@
   - 修复 `RequestPlayerQuestion` 的系统提示词：此前提示词开头固定为“你是CS2职业选手，必须完全以该球员本人身份说话”，且未在 `options` 说明中指明发言主体，导致 AI 把供玩家（俱乐部经理）点击的 4 条备选回复也写成了球员第一人称口吻。
   - 现改为“闭门一对一谈心会议对话编剧”双重角色设定，明确区分：`mood`/`question` 严格以球员第一人称向经理提问；`options` 4 条（坦诚/强硬/安抚/幽默）严格以**玩家（俱乐部经理/主教练）**第一人称当面回复球员，并附加禁止队员口吻反例约束与明确的 JSON 字段模板。
 - **构建状态**：`EM.MatchCenterAndLife` `Release` 编译 `0` 警告 `0` 错误（SHA-256：`D5DDA81CFE7CFED885658C54D7CF48DCA03C70DE8DCC347464049AE59970B341`），已同步更新 `Release` 发布包（检测到游戏进程运行中，待关闭游戏后同步至游戏目录）。
+
+
+## 2026-12-06（消除每次鼠标左键松开的全场景 `FindObjectsOfType<Canvas>()` 扫描并完成三方同步）
+
+- **`EM.MatchCenterAndLife`（[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)）**：
+  - 将 `IsHighPriorityOverlayOpen()`（内部执行 `UnityEngine.Object.FindObjectsOfType<Canvas>()`）从“每次鼠标左键松开无条件执行”调整为**仅在坐标实际命中首页直播按钮或赛前/赛后采访按钮矩形时才执行**，在完全保留 F9/F10/GodPanel 防穿透保护的同时消除其余所有界面点击（含切页、阵容、收件箱等）的冗余全场景扫描。
+- **构建与三方同步**：`HullMatchCenterAndLife.dll`（包含本轮点击路径优化与上一轮闭门会议 AI 视角提示词修复）`Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏插件目录及 `Release` 发布包，三方 SHA-256 一致（`61E6EFE4D948E771DEF52F744BD033FEF6EAC5A1D5C0F6C1D3F370649175E0A3`）。
