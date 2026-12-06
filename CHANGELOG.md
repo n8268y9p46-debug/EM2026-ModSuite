@@ -304,3 +304,13 @@
 - **`EM.ZhAndVrsPatch`（[ZhAndVrsPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ZhAndVrsPatch/ZhAndVrsPlugin.cs)）**：
   - 在中文语言包 `Countries` StringTable 注入阶段，若缺失则自动补充 `Hong Kong -> 香港`、`Macau / Macao -> 澳门`、`Taiwan -> 台湾`、`Chinese Taipei -> 中华台北`，确保侦察国籍下拉框显示规范中文而非英文键名。
 - **构建状态**：`EM.ClubAndTourneySuite.dll`（`7C346DE55F154758...`）与 `EM.ZhAndVrsPatch.dll`（`B4352F56DD343297...`）均已 `Release` 编译 `0` 警告 `0` 错误并同步至 `Release`（检测到游戏运行中，待关闭游戏后同步至游戏目录）。
+
+
+## 2026-12-06（新增真实中国台湾与澳门自由球员并完成全量三方同步）
+
+- **`EM.ClubAndTourneySuite`（[CustomPlayersAndBioSyncModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/CustomPlayersAndBioSyncModule.cs)）**：
+  - 新增 `EnsureTaiwanAndMacauPlayersInjected()`（支持老存档读取后自动补注入），按原版 1–20 能力体系横向校准并注入两位真实背景自由球员：
+    - **中国台湾（`Taiwan`）**：**Marek**（黄子齐，1993-08-22，Rifler / IGL，曾效力 TYLOO / Invictus Gaming / Wings Up / FengDa Gaming；定位亚洲 T2 资深指挥型步枪手，综合评分约 `11.8`，潜力 `0.62`，PR `28`）；若原版或工坊库已存在 `Marek`，则自动改注 **CrazyFace**（张圣仑，1996-11-12，GEX 狙击手，综合评分约 `10.6`，潜力 `0.60`，PR `20`）避免重名。
+    - **中国澳门（`Macau`）**：**riMZI**（李志达，1998-06-15，Rifler，Macau Legend / WESG 港澳区代表选手；定位港澳地区 T3 职业步枪手，综合评分约 `9.4`，潜力 `0.58`，PR `12`）。
+  - 优化 `OnImageLoaderInitPostfix`：自定义选手若本地无专用 PNG 头像时不再提前短路，允许自动走 `WorkshopFallback` 按昵称匹配工坊头像包。
+- **构建与三方同步**：`EM.ClubAndTourneySuite.dll`（`5444638915C0E776...`）、`EM.ZhAndVrsPatch.dll`（`B4352F56DD343297...`）、`HullMatchCenterAndLife.dll`（`396832E884EE5234...`，含上一轮小分/BO3权重更新）均已完成工作区 / 游戏插件目录 / `Release` 三方同步与 SHA-256 一致性校验。
