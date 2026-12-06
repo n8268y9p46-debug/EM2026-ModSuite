@@ -195,14 +195,15 @@ namespace EM.MatchCenterAndLife
                 catch { }
             }
 
-            if (!_bg3dSearchAttempted)
+            if (_bg3dRoot == null && !_bg3dSearchAttempted)
             {
-                _bg3dSearchAttempted = true;
                 try
                 {
                     _bg3dRoot = GameObject.Find("3dBg");
                     if (_bg3dRoot == null && _msbc != null)
                         _bg3dRoot = _msbc.gameObject;
+                    if (_bg3dRoot != null)
+                        _bg3dSearchAttempted = true;
                 }
                 catch { }
             }
@@ -247,6 +248,10 @@ namespace EM.MatchCenterAndLife
                     var go = UiTheme.CreateRect(BackdropObjName, _mainWindowsTr,
                         Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                     go.transform.SetSiblingIndex(0);
+                    // Isolate static 2D backdrop in its own sub-Canvas (no GraphicRaycaster) so hovering
+                    // list/menu buttons on Squad/Inbox never re-batches the full-screen backdrop!
+                    var subCanvas = go.AddComponent<Canvas>();
+                    subCanvas.overrideSorting = false;
                     _pageBackdrop = go.AddComponent<RawImage>();
                     _pageBackdrop.color = Color.white;
                     _pageBackdrop.raycastTarget = false;
@@ -304,27 +309,12 @@ namespace EM.MatchCenterAndLife
                 var mw = MainWindows.Instance;
                 string objName = mw?._currentWindow != null ? (mw._currentWindow.gameObject.name ?? "") : "";
 
+                // Strictly whitelist true 3D-stage windows (kit/trophy/basecamp/organization/tournament).
+                // NEVER poll _msbc._shirtControllers[i].shirtGo.activeInHierarchy here: those objects stay
+                // active inside 3dBg on 2D screens (home/squad/inbox), which previously prevented 3dBg from
+                // EVER turning off and caused severe GPU overdraw + hover latency on Squad!
                 if (Is3dStageName(winName) || Is3dStageName(objName))
                     return true;
-
-                // Only inspect 3D sub-controllers if 3dBg is currently active (avoid unnecessary array marshaling when 3dBg is off)
-                if (_msbc != null && (_bg3dRoot == null || _bg3dRoot.activeSelf))
-                {
-                    if (_msbc.cupsController != null && _msbc.cupsController.currentShowing >= 0)
-                        return true;
-                    if (_msbc.rotatingMap != null && _msbc.rotatingMap.activeInHierarchy)
-                        return true;
-                    var shirts = _msbc._shirtControllers;
-                    if (shirts != null)
-                    {
-                        for (int i = 0; i < shirts.Length; i++)
-                        {
-                            var sc = shirts[i];
-                            if (sc != null && sc.shirtGo != null && sc.shirtGo.activeInHierarchy)
-                                return true;
-                        }
-                    }
-                }
             }
             catch { }
 

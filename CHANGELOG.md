@@ -230,3 +230,12 @@
   - **移除每帧 60 FPS 背景与 3D 控制器扫描**：将 `EnsureBackdropAndCamerasOnce()` 改为初始化一次后零开销快路径，背景与 `3dBg` 显隐切换仅在窗口名或 CSTV 状态变化时触发（辅以 `1.2s` 低频兜底），并移除 `_pageBackdrop` 多余的嵌套 `Canvas`。
   - **零分配弹窗脏检测**：`ComputeWindowDirtySignature` 改为纯 O(1) 的 `childCount` 签名，消除弹窗开启时每 `1.0s` 执行一次的 `GetComponentsInChildren<Image>(false)` 整树枚举，轮询间隔放宽至 `1.5s`。
 - **构建与三方同步**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误，三方 SHA-256 一致（`427040422FD40A74ACA2B4751320060103B489C628FA347B429DF1515D6FA440`）。
+
+## 2026-12-06（修复阵容页 2.8s 卡顿与右侧悬停高亮延迟 + `3dBg` 真正按白名单关闭）
+
+- **`EM.MatchCenterAndLife`（[GlobalUiOverhaulModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/GlobalUiOverhaulModule.cs)）**：
+  - **修复 `3dBg` 死循环导致从未关闭的 Bug**：原 `ShouldReveal3dStage` 会检查 `_msbc._shirtControllers[i].shirtGo.activeInHierarchy`，而 3D 球衣挂在 `3dBg` 下在首页/阵容页始终为激活态，导致 `3dBg` 一次都没关掉。现改为**严格按真实 3D 舞台窗口白名单**（`organization/kit/trophy/tournament/basecamp`）开启 `3dBg`，其余 2D 页面（含 `home/squad/inbox/transfers`）100% 关闭 `3dBg`；并修复 `_bg3dRoot` 首次查找为 `null` 时不再重试的问题。
+  - **恢复 `_pageBackdrop` 独立静态子 `Canvas`**：隔离全屏底图批次，防止在阵容页右侧移动鼠标触发按钮高亮时把全屏底图拖入主 Canvas 重建。
+- **`EM.ClubAndTourneySuite`（[ClubAndTourneyPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)）**：
+  - 优化 `AutoAlpha`：`src.isReadable == true` 时直接走内存 `GetPixels32()` 零 GPU 管线停顿，不再无条件创建 `RenderTexture` + `ReadPixels`；对 `>1024` 不可读大图集直接跳过，显著缓解切入阵容页时的加载卡顿。
+- **构建与三方同步**：`HullMatchCenterAndLife.dll`（`6696A5A555FA1B53E8A643A9EA1A4977B25ECA60076C383947F9600454D84AE9`）与 `EM.ClubAndTourneySuite.dll`（`DBB80EAA47006C3D6F834328ED7F7401F7549B23330031E9EE6FC11F021BAFB2`）`Release` 编译 `0` 警告 `0` 错误，三方 SHA-256 一致。

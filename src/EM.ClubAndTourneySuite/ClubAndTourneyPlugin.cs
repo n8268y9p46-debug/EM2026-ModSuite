@@ -2883,15 +2883,31 @@ namespace EM.ClubAndTourneySuite
 
         private static Sprite TryStripSolidBackgroundOrSquare(Texture2D src, Sprite origSprite, bool padToSquare)
         {
-            Texture2D readable = MakeReadableCopy(src);
-            if (readable == null) return null;
+            Texture2D ownedCopy = null;
+            int w = src.width;
+            int h = src.height;
+            Color32[] pixels = null;
 
-            int w = readable.width;
-            int h = readable.height;
-            var pixels = readable.GetPixels32();
+            // Fast zero-GPU-stall path when texture is already CPU-readable (e.g. Workshop / custom PNGs)
+            if (src.isReadable)
+            {
+                try { pixels = src.GetPixels32(); } catch { pixels = null; }
+            }
+
+            if (pixels == null)
+            {
+                // Skip giant non-readable atlases (>1024) to avoid multi-hundred-ms GPU ReadPixels pipeline stalls
+                if (w > 1024 || h > 1024) return null;
+                ownedCopy = MakeReadableCopy(src);
+                if (ownedCopy == null) return null;
+                w = ownedCopy.width;
+                h = ownedCopy.height;
+                pixels = ownedCopy.GetPixels32();
+            }
+
             if (pixels == null || pixels.Length != w * h)
             {
-                UnityEngine.Object.Destroy(readable);
+                if (ownedCopy != null) UnityEngine.Object.Destroy(ownedCopy);
                 return null;
             }
 
@@ -2984,7 +3000,7 @@ namespace EM.ClubAndTourneySuite
 
             if (!didKey && !padToSquare)
             {
-                UnityEngine.Object.Destroy(readable);
+                if (ownedCopy != null) UnityEngine.Object.Destroy(ownedCopy);
                 return null;
             }
 
@@ -3004,16 +3020,16 @@ namespace EM.ClubAndTourneySuite
                     for (int x = 0; x < w; x++)
                         sqPixels[dstRow + x] = pixels[srcRow + x];
                 }
-                UnityEngine.Object.Destroy(readable);
+                if (ownedCopy != null) UnityEngine.Object.Destroy(ownedCopy);
                 finalTex = new Texture2D(outSize, outSize, TextureFormat.RGBA32, false);
                 finalTex.SetPixels32(sqPixels);
                 finalTex.Apply(false, false);
             }
             else
             {
-                readable.SetPixels32(pixels);
-                readable.Apply(false, false);
-                finalTex = readable;
+                finalTex = ownedCopy ?? new Texture2D(w, h, TextureFormat.RGBA32, false);
+                finalTex.SetPixels32(pixels);
+                finalTex.Apply(false, false);
             }
 
             finalTex.wrapMode = TextureWrapMode.Clamp;
