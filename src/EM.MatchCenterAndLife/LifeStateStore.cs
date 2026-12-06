@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace EM.MatchCenterAndLife
@@ -200,10 +201,17 @@ namespace EM.MatchCenterAndLife
     /// </summary>
     public static class LifeStateStore
     {
-        private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+        private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = false };
         private static string _loadedPath = "";
         private static CareerIdentity _loadedIdentity;
+        private static string _cachedSlotName = "";
+        private static string _cachedCareerIdForSlot = "";
+        private static string _cachedPersistentDataPath = "";
         private static LifeSaveState _state = new();
+        private static readonly object WriteGate = new();
+        private static byte[] _pendingWriteBytes;
+        private static string _pendingWritePath;
+        private static bool _writerRunning;
 
         public static event Action OnCareerContextChanged;
 
@@ -227,21 +235,31 @@ namespace EM.MatchCenterAndLife
 
             if (!string.IsNullOrEmpty(slot))
             {
-                try
+                if (string.Equals(slot, _cachedSlotName, StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(_cachedCareerIdForSlot))
                 {
-                    var meta = SlotController.GetSlotMeta(slot);
-                    if (meta == null || meta.SlotId != slot || string.IsNullOrEmpty(meta.CloudId))
-                        meta = SlotController.ReadSlotMeta(slot);
-                    if (meta != null && meta.SlotId == slot)
-                    {
-                        string rawCareer = string.IsNullOrEmpty(meta.CloudId)
-                            ? "local_" + meta.StartGameDate.Ticks
-                            : meta.CloudId;
-                        if (rawCareer.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)
-                            career = rawCareer;
-                    }
+                    career = _cachedCareerIdForSlot;
                 }
-                catch { }
+                else
+                {
+                    try
+                    {
+                        var meta = SlotController.GetSlotMeta(slot) ?? SlotController.ReadSlotMeta(slot);
+                        if (meta != null && meta.SlotId == slot)
+                        {
+                            string rawCareer = string.IsNullOrEmpty(meta.CloudId)
+                                ? "local_" + meta.StartGameDate.Ticks
+                                : meta.CloudId;
+                            if (rawCareer.IndexOfAny(Path.GetInvalidFileNameChars()) < 0)
+                            {
+                                career = rawCareer;
+                                _cachedSlotName = slot;
+                                _cachedCareerIdForSlot = rawCareer;
+                            }
+                        }
+                    }
+                    catch { }
+                }
             }
 
             try
@@ -286,6 +304,10 @@ namespace EM.MatchCenterAndLife
         public static void EnsureLoadedForCurrentCareer()
         {
             var identity = GetCurrentCareerIdentity();
+            // O(1) memory fast-path: skip ResolveStatePath / Directory.Exists when identity is unchanged!
+            if (!string.IsNullOrEmpty(_loadedPath) && identity.Equals(_loadedIdentity))
+                return;
+
             string path = ResolveStatePath(identity);
             if (!string.Equals(path, _loadedPath, StringComparison.OrdinalIgnoreCase) || !identity.Equals(_loadedIdentity))
             {
@@ -302,6 +324,8 @@ namespace EM.MatchCenterAndLife
         {
             _loadedPath = "";
             _loadedIdentity = default;
+            _cachedSlotName = "";
+            _cachedCareerIdForSlot = "";
             _state = new LifeSaveState();
             EnsureCollections(_state);
         }
@@ -560,34 +584,76 @@ namespace EM.MatchCenterAndLife
         {
             try
             {
-                var identity = GetCurrentCareerIdentity();
-                string path = string.IsNullOrEmpty(_loadedPath) ? ResolveStatePath(identity) : _loadedPath;
-                if (string.IsNullOrEmpty(path)) return;
                 if (string.IsNullOrEmpty(_loadedPath))
                 {
-                    _loadedPath = path;
+                    var identity = GetCurrentCareerIdentity();
+                    string resolved = ResolveStatePath(identity);
+                    if (string.IsNullOrEmpty(resolved)) return;
+                    _loadedPath = resolved;
                     _loadedIdentity = identity;
                 }
 
-                string dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir))
-                    Directory.CreateDirectory(dir);
+                string path = _loadedPath;
+                byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(_state, JsonOpts);
 
-                string temp = path + ".tmp";
-                using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                lock (WriteGate)
                 {
-                    JsonSerializer.Serialize(fs, _state, JsonOpts);
-                    fs.Flush(true);
+                    _pendingWriteBytes = bytes;
+                    _pendingWritePath = path;
+                    if (!_writerRunning)
+                    {
+                        _writerRunning = true;
+                        Task.Run(FlushPendingWritesWorker);
+                    }
                 }
-
-                if (File.Exists(path))
-                    File.Replace(temp, path, path + ".bak");
-                else
-                    File.Move(temp, path);
             }
             catch (Exception ex)
             {
                 MatchCenterPlugin.LogSource?.LogWarning($"[HullMatchCenter] LifeStateStore.Save failed: {ex.Message}");
+            }
+        }
+
+        private static void FlushPendingWritesWorker()
+        {
+            while (true)
+            {
+                byte[] bytes;
+                string path;
+                lock (WriteGate)
+                {
+                    if (_pendingWriteBytes == null || string.IsNullOrEmpty(_pendingWritePath))
+                    {
+                        _writerRunning = false;
+                        return;
+                    }
+                    bytes = _pendingWriteBytes;
+                    path = _pendingWritePath;
+                    _pendingWriteBytes = null;
+                    _pendingWritePath = null;
+                }
+
+                try
+                {
+                    string dir = Path.GetDirectoryName(path);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                        Directory.CreateDirectory(dir);
+
+                    string temp = path + ".tmp";
+                    using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        fs.Write(bytes, 0, bytes.Length);
+                        fs.Flush(true);
+                    }
+
+                    if (File.Exists(path))
+                        File.Replace(temp, path, path + ".bak");
+                    else
+                        File.Move(temp, path);
+                }
+                catch (Exception ex)
+                {
+                    MatchCenterPlugin.LogSource?.LogWarning($"[HullMatchCenter] LifeStateStore async save error: {ex.Message}");
+                }
             }
         }
 
@@ -645,7 +711,9 @@ namespace EM.MatchCenterAndLife
             {
                 if (!string.IsNullOrEmpty(identity.Slot))
                 {
-                    string slotDir = Path.Combine(Application.persistentDataPath, "Save", identity.Slot);
+                    if (string.IsNullOrEmpty(_cachedPersistentDataPath))
+                        _cachedPersistentDataPath = Application.persistentDataPath;
+                    string slotDir = Path.Combine(_cachedPersistentDataPath, "Save", identity.Slot);
                     if (Directory.Exists(slotDir))
                     {
                         string fileTag = !string.IsNullOrEmpty(identity.CareerId)

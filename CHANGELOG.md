@@ -247,3 +247,17 @@
 - **`EM.SellOnClauses`（[SellOnHooks.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnHooks.cs)、[SellOnStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnStateStore.cs)）**：
   - 将 `EmailView.SetupBody` 钩子改为强类型零反射，并在无谈判中二转条款（`!HasPendingOffers`）时 O(1) 立即短路；缓存槽位 `CareerId` 避免每次切邮件或定时检查重复调用 `SlotController.ReadSlotMeta()` 读盘。
 - **构建状态**：`HullRealizationSupplement.dll` 与 `HullSellOnClauses.dll` 均已 `Release` 编译 `0` 警告 `0` 错误并同步至 `Release`（检测到游戏正在运行，待关闭游戏后同步至游戏目录）。
+
+## 2026-12-06（第二轮深度性能审计与全套件底层热路径优化）
+
+- **`EM.ClubAndTourneySuite`（[ClubAndTourneyPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)）**：
+  - **`ERSPlaces/ERSTable` 版本化缓存与无解散队 O(1) 短路**：修复此前每次查询 `DataTeams.ERSPlaces()` 都重新对 475 支队伍调用 `ERSTable()` 全量排序并跨 IL2CPP 重写字典的问题；无解散球队时 `0ms` 直接返回，有解散球队时仅在 `DataStandings.RecomputeAll` 或解散/恢复发生时重算一次。
+  - **`AutoAlpha` 原版贴图直跳与枚举零分配**：原版内置 AssetBundle 贴图（`!tex.isReadable`）直接 `0ms` 跳过，仅对外部/工坊可读 PNG 执行纯色抠底，彻底消除首次打开球探/阵容/收件箱/赞助商时的 GPU `ReadPixels` 停顿；并将 `ImageLoaderType` 判断由字符串匹配改为纯整数比较。
+- **`EM.HullRealizationSupplement`（[CareerVrsStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.HullRealizationSupplement/CareerVrsStateStore.cs)、[MajorAndTorInvitationEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.HullRealizationSupplement/MajorAndTorInvitationEngine.cs)）**：
+  - **解决 `vrs_state_*.json` 1.8 MB 无限膨胀与主线程刷盘卡顿**：新增加载期与运行期去重压缩（同赛区且同核心阵容原地更新时间戳而非每周重复追加 460 条，并自动裁剪超过 105 天的旧记录，体积立减 90%+）；缓存槽位路径消除本地存档每次 `EnsureLoaded` 重复触发的 `Directory.Exists` 与 `SlotController.ReadSlotMeta` 读盘；落盘改为紧凑 JSON + 后台单队列异步原子写入。
+  - **区域 T2/T3 名额 O(1) 缓存**：按 `(赛事ID, 日期)` 缓存赛区合格队伍计数，消除 `IsTeamInviteEligible` 中每场赛事 `475 × 475` 的嵌套全表扫描。
+- **`EM.MatchCenterAndLife`（[LifeStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LifeStateStore.cs)、[TransferEventWatcher.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TransferEventWatcher.cs)、[GlobalUiOverhaulModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/GlobalUiOverhaulModule.cs)）**：
+  - **`LifeStateStore` 零系统调用快路径与异步落盘**：缓存槽位 `CareerId` 与路径，消除每次访问 `LifeStateStore.Current` 时触发的 `SlotController.ReadSlotMeta`（本地无 `CloudId` 存档尤为明显）与 `Directory.Exists`；`Save()` 改为紧凑 UTF-8 内存序列化 + 后台线程异步原子写入。
+  - **`TransferEventWatcher` 500 封收件箱与阵容轮询零 GC 化**：`ScanRecentEmails` 新增收件箱数量与最新邮件指针比对，未变化时 `0` 分配直接跳过（此前每 `2s` 遍历全部 500 封邮件的正文与标题）；`PollSquadAndBudget` 新增整数滚动哈希快检。
+  - **窗口换肤合批提速**：将 `GlobalUiOverhaulModule` 单帧上限提升至 `256`（`2.8ms`），让新窗口在切页后 1–2 帧内完成换肤，避免连续 8–10 帧反复触发主 Canvas 整页重建。
+- **全量构建与三方同步**：全部 7 个插件 `Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏目录与 `Release` 发布目录（备份 `20261206_221818`，7 个 DLL 三方 SHA-256 全部一致）。

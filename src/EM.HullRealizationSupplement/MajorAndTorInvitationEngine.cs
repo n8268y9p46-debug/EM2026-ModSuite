@@ -105,11 +105,13 @@ namespace EM.HullRealizationSupplement
         private static DateTime _cachedSnapshotDate;
         private static int _cachedSnapshotVersion = -1;
         private static int _standingsVersion;
+        private static readonly Dictionary<string, int> _torRegionalEligibleCountCache = new(StringComparer.Ordinal);
 
         public static void InvalidateRegionalSnapshotCache()
         {
             _standingsVersion++;
             _cachedSnapshot = null;
+            _torRegionalEligibleCountCache.Clear();
         }
 
         public static RegionalStandingsSnapshot GetCachedRegionalSnapshot()
@@ -735,14 +737,8 @@ namespace EM.HullRealizationSupplement
                         __result = row.GlobalRank <= regionalMaxRank;
                         return;
                     }
-                    // Allow parent-region/global overflow invites only when sub-region/region lacks enough T3 clubs
-                    int regT3Count = 0;
-                    for (int i = 0; i < torSnap.Global.Count; i++)
-                    {
-                        var r = torSnap.Global[i];
-                        if (r.GlobalRank < Math.Max(minRank, 33) || r.GlobalRank > regionalMaxRank) continue;
-                        if (TeamMatchesTorScope(r, profile)) regT3Count++;
-                    }
+                    // Allow parent-region/global overflow invites only when sub-region/region lacks enough T3 clubs (cached O(1) per tournament)
+                    int regT3Count = GetCachedTorRegionalCount(tournament.Id ?? tournament.Name ?? "T3", torSnap, Math.Max(minRank, 33), regionalMaxRank, profile);
                     int overflowT3 = Math.Max(0, targetFill - regT3Count);
                     __result = overflowT3 > 0 && row.GlobalRank <= Math.Max(minRank, 33) + overflowT3 + 12;
                     return;
@@ -768,14 +764,8 @@ namespace EM.HullRealizationSupplement
                 }
 
                 // 2) For smaller regions (Asia / Americas) that have fewer T2-caliber (#13-#85) clubs than
-                //    targetFill, top Global T2 (#13+) clubs are eligible for international wildcard slots!
-                int regionalT2Count = 0;
-                for (int i = 0; i < torSnap.Global.Count; i++)
-                {
-                    var r = torSnap.Global[i];
-                    if (r.GlobalRank < minRank || r.GlobalRank > regionalMaxRank) continue;
-                    if (TeamMatchesTorScope(r, profile)) regionalT2Count++;
-                }
+                //    targetFill, top Global T2 (#13+) clubs are eligible for international wildcard slots! (cached O(1) per tournament)
+                int regionalT2Count = GetCachedTorRegionalCount(tournament.Id ?? tournament.Name ?? "T2", torSnap, minRank, regionalMaxRank, profile);
                 int wildcardSlots = Math.Max(0, targetFill - regionalT2Count);
                 __result = wildcardSlots > 0 && row.GlobalRank >= minRank && row.GlobalRank <= minRank + wildcardSlots + 10;
             }
@@ -783,6 +773,28 @@ namespace EM.HullRealizationSupplement
             {
                 _log?.LogWarning($"[HullRealization] IsTeamInviteEligible postfix error: {ex.Message}");
             }
+        }
+
+        private static int GetCachedTorRegionalCount(
+            string tourneyKey,
+            RegionalStandingsSnapshot torSnap,
+            int rankFloor,
+            int rankCap,
+            TournamentTorProfile profile)
+        {
+            string cacheKey = $"{tourneyKey}|{torSnap.Date.Ticks}|{rankFloor}|{rankCap}";
+            if (_torRegionalEligibleCountCache.TryGetValue(cacheKey, out int cached))
+                return cached;
+
+            int count = 0;
+            for (int i = 0; i < torSnap.Global.Count; i++)
+            {
+                var r = torSnap.Global[i];
+                if (r.GlobalRank < rankFloor || r.GlobalRank > rankCap) continue;
+                if (TeamMatchesTorScope(r, profile)) count++;
+            }
+            _torRegionalEligibleCountCache[cacheKey] = count;
+            return count;
         }
 
         private static void OnCanParticipatePostfix(DataTournament tournament, DataTeam team, ref bool __result)

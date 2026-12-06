@@ -17,8 +17,8 @@ namespace EM.MatchCenterAndLife
     internal static class GlobalUiOverhaulModule
     {
         private const string BackdropObjName = "HullPageBackdrop";
-        private const int MaxImagesPerFrame = 48;
-        private const double MaxReskinMsPerFrame = 1.2;
+        private const int MaxImagesPerFrame = 256;
+        private const double MaxReskinMsPerFrame = 2.8;
 
         private static readonly string[] EdgeShadowNames = { "upShadow", "downShadow", "leftShadow", "rightShadow" };
 

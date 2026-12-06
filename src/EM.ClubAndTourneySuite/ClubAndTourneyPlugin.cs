@@ -224,10 +224,13 @@ namespace EM.ClubAndTourneySuite
         {
             _log = log;
 
-            // 1. Remove disbanded teams from VRS/ERS rankings
+            // 1. Remove disbanded teams from VRS/ERS rankings (with versioned fast-path cache)
             PatchSafe(harmony, typeof(DataTeams), nameof(DataTeams.ERSTable), postfix: nameof(OnErsTablePostfix));
             PatchSafe(harmony, typeof(DataTeams), nameof(DataTeams.ERSPlaces), postfix: nameof(OnErsPlacesPostfix));
             PatchSafe(harmony, typeof(DataTeams), nameof(DataTeams.GetERSPlace), postfix: nameof(OnGetErsPlacePostfix));
+            PatchSafe(harmony, typeof(DataStandings), nameof(DataStandings.RecomputeAll), postfix: nameof(OnStandingsInvalidatedPostfix));
+            PatchSafe(harmony, typeof(DataStandings), nameof(DataStandings.Load), postfix: nameof(OnStandingsInvalidatedPostfix));
+            PatchSafe(harmony, typeof(DataStandings), nameof(DataStandings.StartCareer), postfix: nameof(OnStandingsInvalidatedPostfix));
 
             // 2. Block disbanded teams from tournament invites, auto-fill, and eligibility
             PatchSafe(harmony, typeof(TournamentEngine), nameof(TournamentEngine.GetAvailableTeams), postfix: nameof(OnAvailableTeamsPostfix));
@@ -298,6 +301,7 @@ namespace EM.ClubAndTourneySuite
 
                 // 1. Mark native disbanded flag (persisted in save!)
                 team.IsDisbanded = true;
+                InvalidateDisbandedRankCache();
 
                 // 2. Process all players in full squad & main squad
                 var playersToHandle = new List<DataPlayer>();
@@ -598,6 +602,7 @@ namespace EM.ClubAndTourneySuite
                 }
 
                 team.IsDisbanded = false;
+                InvalidateDisbandedRankCache();
                 if (removeRecord)
                 {
                     _records.Remove(team.Id);
@@ -882,9 +887,68 @@ namespace EM.ClubAndTourneySuite
             return $"已按预览恢复 {restoredTeams} 支球队的阵容，VRS 排名已重排。";
         }
 
+        private static int _disbandedRankVersion = 1;
+        private static string _disbandedCheckSlot;
+        private static bool? _hasAnyDisbandedCached;
+        private static int _cachedActiveRanksVer = -1;
+        private static readonly List<string> _cachedActiveTeamIds = new();
+        private static IntPtr _lastPatchedPlacesPtr;
+        private static int _lastPatchedPlacesVer = -1;
+        private static int _lastPatchedPlacesCount = -1;
+
+        internal static void InvalidateDisbandedRankCache()
+        {
+            _disbandedRankVersion++;
+            _hasAnyDisbandedCached = null;
+            _cachedActiveRanksVer = -1;
+            _lastPatchedPlacesPtr = IntPtr.Zero;
+            _lastPatchedPlacesVer = -1;
+        }
+
+        private static void OnStandingsInvalidatedPostfix()
+        {
+            InvalidateDisbandedRankCache();
+        }
+
+        private static bool HasAnyDisbandedTeamsFast()
+        {
+            string curSlot = "";
+            try { curSlot = SlotController.CurrentSlot ?? ""; } catch { }
+            if (!string.Equals(curSlot, _disbandedCheckSlot, StringComparison.Ordinal))
+            {
+                _disbandedCheckSlot = curSlot;
+                _hasAnyDisbandedCached = null;
+                _cachedActiveRanksVer = -1;
+            }
+
+            if (_hasAnyDisbandedCached.HasValue)
+                return _hasAnyDisbandedCached.Value;
+
+            try
+            {
+                var list = Il2CppListUtil.ToManaged(DataTeams.List);
+                if (list == null || list.Count == 0) return false;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var t = list[i];
+                    if (t != null && t.IsDisbanded)
+                    {
+                        _hasAnyDisbandedCached = true;
+                        return true;
+                    }
+                }
+                _hasAnyDisbandedCached = false;
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static void OnErsTablePostfix(ref Il2CppSystem.Collections.Generic.List<DataTeam> __result)
         {
-            if (__result == null) return;
+            if (__result == null || !HasAnyDisbandedTeamsFast()) return;
             try
             {
                 for (int i = __result.Count - 1; i >= 0; i--)
@@ -898,17 +962,41 @@ namespace EM.ClubAndTourneySuite
 
         private static void OnErsPlacesPostfix(ref Il2CppSystem.Collections.Generic.Dictionary<string, int> __result)
         {
-            if (__result == null) return;
+            if (__result == null || !HasAnyDisbandedTeamsFast()) return;
             try
             {
-                var table = Il2CppListUtil.ToManaged(DataTeams.ERSTable());
-                __result.Clear();
-                for (int i = 0; i < table.Count; i++)
+                IntPtr ptr = __result.Pointer;
+                if (ptr == _lastPatchedPlacesPtr &&
+                    _lastPatchedPlacesVer == _disbandedRankVersion &&
+                    __result.Count == _lastPatchedPlacesCount)
                 {
-                    var t = table[i];
-                    if (t != null && !string.IsNullOrEmpty(t.Id))
-                        __result.set_Item(t.Id, i + 1);
+                    return;
                 }
+
+                if (_cachedActiveRanksVer != _disbandedRankVersion || _cachedActiveTeamIds.Count == 0)
+                {
+                    _cachedActiveTeamIds.Clear();
+                    var table = DataTeams.ERSTable();
+                    if (table != null)
+                    {
+                        int n = table.Count;
+                        for (int i = 0; i < n; i++)
+                        {
+                            var t = table.get_Item(i);
+                            if (t != null && !t.IsDisbanded && !string.IsNullOrEmpty(t.Id))
+                                _cachedActiveTeamIds.Add(t.Id);
+                        }
+                    }
+                    _cachedActiveRanksVer = _disbandedRankVersion;
+                }
+
+                __result.Clear();
+                for (int i = 0; i < _cachedActiveTeamIds.Count; i++)
+                    __result.set_Item(_cachedActiveTeamIds[i], i + 1);
+
+                _lastPatchedPlacesPtr = ptr;
+                _lastPatchedPlacesVer = _disbandedRankVersion;
+                _lastPatchedPlacesCount = __result.Count;
             }
             catch { }
         }
@@ -923,7 +1011,7 @@ namespace EM.ClubAndTourneySuite
 
         private static void OnAvailableTeamsPostfix(ref Il2CppSystem.Collections.Generic.List<DataTeam> __result)
         {
-            if (__result == null) return;
+            if (__result == null || !HasAnyDisbandedTeamsFast()) return;
             try
             {
                 for (int i = __result.Count - 1; i >= 0; i--)
@@ -2817,31 +2905,23 @@ namespace EM.ClubAndTourneySuite
             _skippedCache.Clear();
         }
 
-        private static bool IsExcludedAutoAlphaType(ImageLoaderType t)
-        {
-            if (t == ImageLoaderType.FLAG) return true;
-            string n = t.ToString();
-            return n.IndexOf("Flag", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   n.IndexOf("Map", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   n.IndexOf("News", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   n.IndexOf("Lawsuit", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   n.IndexOf("KeyEvent", StringComparison.OrdinalIgnoreCase) >= 0;
-        }
+        private static bool IsExcludedAutoAlphaType(ImageLoaderType t) =>
+            t == ImageLoaderType.FLAG ||
+            t == ImageLoaderType.MAP ||
+            t == ImageLoaderType.NEWSLOGO ||
+            t == ImageLoaderType.LAWSUIT ||
+            t == ImageLoaderType.KEYEVENTS;
 
-        private static bool IsPortraitAutoAlphaType(ImageLoaderType t)
-        {
-            string n = t.ToString();
-            return n.IndexOf("Player", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   n.IndexOf("Staff", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   n.IndexOf("Manager", StringComparison.OrdinalIgnoreCase) >= 0;
-        }
+        private static bool IsPortraitAutoAlphaType(ImageLoaderType t) =>
+            t == ImageLoaderType.PLAYER ||
+            t == ImageLoaderType.STAFF;
 
         private static void OnSetSpritePrefix(ImageLoader __instance, ref Sprite sprite)
         {
             if (!SuiteConfig.EnableAutoAlpha.Value || sprite == null || __instance == null) return;
             try
             {
-                // Check BOTH _type and _lastType so pooled ImageLoader instances reused for flags/maps/portraits are never mis-keyed!
+                // Pure integer enum comparison (zero ToString / IndexOf allocations!)
                 if (IsExcludedAutoAlphaType(__instance._type) || IsExcludedAutoAlphaType(__instance._lastType))
                     return;
 
@@ -2858,6 +2938,16 @@ namespace EM.ClubAndTourneySuite
                     return;
                 }
                 if (_skippedCache.Contains(texId)) return;
+
+                // Built-in vanilla AssetBundle textures (!tex.isReadable) ALREADY have proper alpha channels!
+                // Only external / Workshop PNGs loaded via ImageConversion.LoadImage(..., false) are CPU-readable
+                // and may contain solid white/black backgrounds. Skipping non-readable textures eliminates 100%
+                // of GPU RenderTexture + ReadPixels pipeline stalls when opening Squad / Scouting / Inbox / Sponsors!
+                if (!tex.isReadable)
+                {
+                    _skippedCache.Add(texId);
+                    return;
+                }
 
                 bool needSquare = SuiteConfig.AutoAlphaPadToSquare.Value && !isPortrait &&
                                   Math.Abs(tex.width - tex.height) > Math.Max(tex.width, tex.height) * 0.12f;

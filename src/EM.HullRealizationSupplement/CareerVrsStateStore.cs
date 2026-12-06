@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Threading.Tasks;
 using BepInEx.Logging;
 using UnityEngine;
 
@@ -140,10 +141,19 @@ namespace EM.HullRealizationSupplement
     {
         private static ManualLogSource _log;
         private static string _loadedPath;
+        private static string _cachedSlot;
+        private static string _cachedResolvedPath;
+        private static string _cachedPersistentDataPath;
         private static CareerSupplementState _state = new();
         private static DateTime _lastHistoryRecordDate = DateTime.MinValue;
+        private static DateTime _lastObservedSnapshotDay = DateTime.MinValue;
         private static bool _dirty;
         private static Dictionary<string, List<RegionAppearanceEntry>> _historyByPlayerId;
+        private static readonly JsonSerializerOptions CompactJsonOptions = new() { WriteIndented = false };
+        private static readonly object WriteGate = new();
+        private static byte[] _pendingWriteBytes;
+        private static string _pendingWritePath;
+        private static bool _writerRunning;
 
         private static void InvalidateHistoryIndex() => _historyByPlayerId = null;
 
@@ -178,6 +188,7 @@ namespace EM.HullRealizationSupplement
         public static void Initialize(ManualLogSource log)
         {
             _log = log;
+            try { _cachedPersistentDataPath = Application.persistentDataPath; } catch { }
         }
 
         public static CareerSupplementState State
@@ -198,7 +209,10 @@ namespace EM.HullRealizationSupplement
         public static void ReloadForCurrentCareer()
         {
             _loadedPath = null;
+            _cachedSlot = null;
+            _cachedResolvedPath = null;
             _lastHistoryRecordDate = DateTime.MinValue;
+            _lastObservedSnapshotDay = DateTime.MinValue;
             _dirty = false;
             _state = new CareerSupplementState();
             InvalidateHistoryIndex();
@@ -210,17 +224,27 @@ namespace EM.HullRealizationSupplement
             try
             {
                 string slot = SlotController.CurrentSlot;
-                if (string.IsNullOrWhiteSpace(slot) || slot != Path.GetFileName(slot) || slot.EndsWith(".") ||
-                    slot.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                if (string.IsNullOrWhiteSpace(slot)) return null;
+
+                // O(1) memory fast-path: zero Directory.Exists / GetSlotMeta / ReadSlotMeta syscalls when slot is unchanged!
+                if (string.Equals(slot, _cachedSlot, StringComparison.Ordinal) && !string.IsNullOrEmpty(_cachedResolvedPath))
+                    return _cachedResolvedPath;
+
+                if (slot != Path.GetFileName(slot) || slot.EndsWith(".") || slot.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                     return null;
 
-                string root = Path.Combine(Application.persistentDataPath, "Save", slot);
+                string baseDir = _cachedPersistentDataPath;
+                if (string.IsNullOrEmpty(baseDir))
+                {
+                    baseDir = Application.persistentDataPath;
+                    _cachedPersistentDataPath = baseDir;
+                }
+
+                string root = Path.Combine(baseDir, "Save", slot);
                 if (!Directory.Exists(root))
                     return null;
 
-                var meta = SlotController.GetSlotMeta(slot);
-                if (meta == null || meta.SlotId != slot || string.IsNullOrEmpty(meta.CloudId))
-                    meta = SlotController.ReadSlotMeta(slot);
+                var meta = SlotController.GetSlotMeta(slot) ?? SlotController.ReadSlotMeta(slot);
                 if (meta == null || meta.SlotId != slot)
                     return null;
 
@@ -230,7 +254,10 @@ namespace EM.HullRealizationSupplement
                 if (career.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                     return null;
 
-                return Path.Combine(root, "HullRealizationSupplement", "vrs_state_" + career + ".json");
+                string resolved = Path.Combine(root, "HullRealizationSupplement", "vrs_state_" + career + ".json");
+                _cachedSlot = slot;
+                _cachedResolvedPath = resolved;
+                return resolved;
             }
             catch
             {
@@ -256,7 +283,54 @@ namespace EM.HullRealizationSupplement
                 }
             }
             loaded.ActiveMajorStartRegions = startMap;
+
+            // Compact any legacy bloated RegionHistory (e.g. 7,800+ duplicate weekly rows) down to unique (Team, Region, Core) latest timestamps
+            if (loaded.RegionHistory.Count > 0)
+            {
+                CompactRegionHistoryInPlace(loaded.RegionHistory);
+            }
             return loaded;
+        }
+
+        private static void CompactRegionHistoryInPlace(List<RegionAppearanceEntry> history)
+        {
+            if (history == null || history.Count <= 1) return;
+            long maxTicks = 0;
+            for (int i = 0; i < history.Count; i++)
+            {
+                var e = history[i];
+                if (e != null && e.DateTicks > maxTicks) maxTicks = e.DateTicks;
+            }
+
+            long cutoffTicks = maxTicks > 0 ? new DateTime(maxTicks).AddDays(-105).Ticks : 0;
+            // Sort chronologically so consecutive identical (TeamId, Region, >=3 core overlap) collapse cleanly into the latest DateTicks
+            history.RemoveAll(e => e == null || string.IsNullOrEmpty(e.TeamId) || e.LineupIds == null || e.LineupIds.Count < 3 || (cutoffTicks > 0 && e.DateTicks < cutoffTicks));
+            history.Sort((a, b) => a.DateTicks.CompareTo(b.DateTicks));
+
+            var compacted = new List<RegionAppearanceEntry>(Math.Min(history.Count, 600));
+            var lastByTeam = new Dictionary<string, RegionAppearanceEntry>(StringComparer.Ordinal);
+            for (int i = 0; i < history.Count; i++)
+            {
+                var cur = history[i];
+                if (lastByTeam.TryGetValue(cur.TeamId, out var prev) &&
+                    prev.Region == cur.Region &&
+                    CountCoreOverlap(prev.LineupIds, cur.LineupIds) >= 4)
+                {
+                    prev.DateTicks = Math.Max(prev.DateTicks, cur.DateTicks);
+                    prev.LineupIds = cur.LineupIds;
+                }
+                else
+                {
+                    compacted.Add(cur);
+                    lastByTeam[cur.TeamId] = cur;
+                }
+            }
+
+            if (compacted.Count < history.Count)
+            {
+                history.Clear();
+                history.AddRange(compacted);
+            }
         }
 
         public static void EnsureLoaded()
@@ -443,24 +517,67 @@ namespace EM.HullRealizationSupplement
                 if (string.IsNullOrEmpty(path)) return;
                 _loadedPath = path;
 
-                string dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir))
-                    Directory.CreateDirectory(dir);
-
-                string temp = path + ".tmp";
-                using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    JsonSerializer.Serialize(fs, _state, new JsonSerializerOptions { WriteIndented = true });
-                    fs.Flush(true);
-                }
-
-                if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
-                else File.Move(temp, path);
+                // Serialize compact UTF-8 bytes in memory (fast, reused JsonSerializerOptions cache)
+                // and flush to disk asynchronously off the Unity main thread!
+                byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(_state, CompactJsonOptions);
                 _dirty = false;
+
+                lock (WriteGate)
+                {
+                    _pendingWriteBytes = bytes;
+                    _pendingWritePath = path;
+                    if (!_writerRunning)
+                    {
+                        _writerRunning = true;
+                        Task.Run(FlushPendingWritesWorker);
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _log?.LogWarning($"[HullRealization] Failed saving career VRS state: {ex.Message}");
+            }
+        }
+
+        private static void FlushPendingWritesWorker()
+        {
+            while (true)
+            {
+                byte[] bytes;
+                string path;
+                lock (WriteGate)
+                {
+                    if (_pendingWriteBytes == null || string.IsNullOrEmpty(_pendingWritePath))
+                    {
+                        _writerRunning = false;
+                        return;
+                    }
+                    bytes = _pendingWriteBytes;
+                    path = _pendingWritePath;
+                    _pendingWriteBytes = null;
+                    _pendingWritePath = null;
+                }
+
+                try
+                {
+                    string dir = Path.GetDirectoryName(path);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                        Directory.CreateDirectory(dir);
+
+                    string temp = path + ".tmp";
+                    using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        fs.Write(bytes, 0, bytes.Length);
+                        fs.Flush(true);
+                    }
+
+                    if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
+                    else File.Move(temp, path);
+                }
+                catch (Exception ex)
+                {
+                    _log?.LogWarning($"[HullRealization] Async save career VRS state error: {ex.Message}");
+                }
             }
         }
 
@@ -519,10 +636,14 @@ namespace EM.HullRealizationSupplement
             DateTime day = today.Date;
             if (day < new DateTime(1990, 1, 1)) return;
 
+            // Throttle full 475-team lineup scan to at most once per in-game day (RecomputeAll fires after every match!)
+            if (_lastObservedSnapshotDay == day) return;
+            _lastObservedSnapshotDay = day;
+
             bool periodicTick = _lastHistoryRecordDate == DateTime.MinValue || (day - _lastHistoryRecordDate).TotalDays >= 7.0 || day < _lastHistoryRecordDate;
 
-            // Prune entries older than 4 months.
-            long cutoffTicks = day.AddMonths(-4).Ticks;
+            // Prune entries older than 105 days (strictly covers Valve's 3-calendar-month window with zero unbounded growth).
+            long cutoffTicks = day.AddDays(-105).Ticks;
             int removed = _state.RegionHistory.RemoveAll(e => e == null || e.DateTicks < cutoffTicks || e.DateTicks > day.AddDays(1).Ticks);
             if (removed > 0) _dirty = true;
 
@@ -548,36 +669,25 @@ namespace EM.HullRealizationSupplement
 
                 VrsRegion region = VrsRegionClassifier.ClassifyCountries(countries, t.Country).Region;
 
-                bool shouldWrite = periodicTick;
-                if (!latestByTeam.TryGetValue(t.Id, out var prev))
+                if (!latestByTeam.TryGetValue(t.Id, out var prev) || prev.Region != region || CountCoreOverlap(prev.LineupIds, starterIds) < 4)
                 {
-                    shouldWrite = true;
-                }
-                else
-                {
-                    if (prev.Region != region)
-                        shouldWrite = true; // Always record an immediate region switch!
-                    else if ((day - new DateTime(prev.DateTicks)).TotalDays < 7.0 && CountCoreOverlap(prev.LineupIds, starterIds) >= 3)
-                        shouldWrite = false; // Deduplicate identical weekly entries
-                }
-
-                if (shouldWrite)
-                {
-                    // Update existing same-day entry or append
-                    if (prev != null && prev.DateTicks == day.Ticks && prev.Region == region)
+                    // New team, region switch, or major roster overhaul -> append distinct history record
+                    var created = new RegionAppearanceEntry
                     {
-                        prev.LineupIds = starterIds;
-                    }
-                    else
-                    {
-                        _state.RegionHistory.Add(new RegionAppearanceEntry
-                        {
-                            DateTicks = day.Ticks,
-                            TeamId = t.Id,
-                            Region = region,
-                            LineupIds = starterIds
-                        });
-                    }
+                        DateTicks = day.Ticks,
+                        TeamId = t.Id,
+                        Region = region,
+                        LineupIds = starterIds
+                    };
+                    _state.RegionHistory.Add(created);
+                    latestByTeam[t.Id] = created;
+                    addedAny = true;
+                }
+                else if (periodicTick && prev.DateTicks != day.Ticks)
+                {
+                    // Same region & same core: update latest appearance timestamp in-place instead of duplicating 460 rows every week!
+                    prev.DateTicks = day.Ticks;
+                    prev.LineupIds = starterIds;
                     addedAny = true;
                 }
             }

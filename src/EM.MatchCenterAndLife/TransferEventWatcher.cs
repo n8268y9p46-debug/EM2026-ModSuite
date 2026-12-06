@@ -19,7 +19,10 @@ namespace EM.MatchCenterAndLife
         private static float _pollTimer;
         private static CareerIdentity _lastPolledCareer;
         private static string _lastSquadSig = "";
+        private static int _lastSquadQuickHash;
         private static int _lastBudget;
+        private static int _lastScannedEmailCount = -1;
+        private static IntPtr _lastNewestEmailPtr;
         private static readonly HashSet<string> _seenEmailKeys = new(StringComparer.Ordinal);
         private static readonly Queue<string> _seenEmailOrder = new();
         private static bool _emailPrimed;
@@ -104,12 +107,25 @@ namespace EM.MatchCenterAndLife
                 var list = DataEmails.Emails;
                 if (list == null || list.Count == 0) return;
 
+                int total = list.Count;
+                var newest = list.get_Item(total - 1) ?? list.get_Item(0);
+                IntPtr newestPtr = newest != null ? newest.Pointer : IntPtr.Zero;
+
+                // O(1) zero-allocation skip when inbox count and newest email pointer are unchanged!
+                if (_emailPrimed && total == _lastScannedEmailCount && newestPtr == _lastNewestEmailPtr)
+                    return;
+
+                _lastScannedEmailCount = total;
+                _lastNewestEmailPtr = newestPtr;
+
                 bool firstScan = !_emailPrimed;
                 string bestSummary = null;
                 long bestTicks = long.MinValue;
 
-                int total = list.Count;
-                for (int i = 0; i < total; i++)
+                // On first prime, only inspect up to the latest 40 emails (not all 500!); on subsequent changes, latest 16
+                int maxCheck = firstScan ? 40 : 16;
+                int startIdx = Math.Max(0, total - maxCheck);
+                for (int i = startIdx; i < total; i++)
                 {
                     var email = list.get_Item(i);
                     if (email == null) continue;
@@ -131,6 +147,24 @@ namespace EM.MatchCenterAndLife
                         }
                     }
                     else
+                    {
+                        PressConferenceModule.NotifyTransferEvent(summary);
+                        RecordEvent("邮件", summary);
+                    }
+                }
+
+                // Also check head slice (0..8) in case DataEmails prepends newest at index 0
+                int headEnd = Math.Min(startIdx, 8);
+                for (int i = 0; i < headEnd; i++)
+                {
+                    var email = list.get_Item(i);
+                    if (email == null) continue;
+                    string key = BuildEmailKey(email);
+                    if (!TrackSeenEmailKey(key)) continue;
+                    if (!IsTransferRelatedEmail(email)) continue;
+                    string summary = SummarizeEmail(email);
+                    if (string.IsNullOrWhiteSpace(summary)) continue;
+                    if (!firstScan)
                     {
                         PressConferenceModule.NotifyTransferEvent(summary);
                         RecordEvent("邮件", summary);
@@ -166,6 +200,45 @@ namespace EM.MatchCenterAndLife
             if (team == null) return;
 
             var curCareer = LifeStateStore.GetCurrentCareerIdentity();
+            int budget = team.OperationalBudget + team.TransferBudget;
+
+            // Fast rolling integer hash check: zero HashSet / StringBuilder / Split allocations when squad is unchanged!
+            int quickHash = 17;
+            try
+            {
+                var ms = team.MainSquad;
+                if (ms != null)
+                {
+                    int mc = ms.Count;
+                    quickHash = quickHash * 31 + mc;
+                    for (int i = 0; i < mc; i++)
+                    {
+                        string pid = ms.get_Item(i);
+                        if (!string.IsNullOrEmpty(pid) && !pid.StartsWith("hull_pug", StringComparison.OrdinalIgnoreCase))
+                            quickHash = quickHash * 31 + StringComparer.OrdinalIgnoreCase.GetHashCode(pid);
+                    }
+                }
+                var fs = team.FullSquad;
+                if (fs != null)
+                {
+                    int fc = fs.Count;
+                    quickHash = quickHash * 31 + fc;
+                    for (int i = 0; i < fc; i++)
+                    {
+                        string pid = fs.get_Item(i);
+                        if (!string.IsNullOrEmpty(pid) && !pid.StartsWith("hull_pug", StringComparison.OrdinalIgnoreCase))
+                            quickHash = quickHash * 31 + StringComparer.OrdinalIgnoreCase.GetHashCode(pid);
+                    }
+                }
+            }
+            catch { }
+
+            if (!string.IsNullOrEmpty(_lastSquadSig) && curCareer.Equals(_lastPolledCareer) && quickHash == _lastSquadQuickHash)
+            {
+                _lastBudget = budget;
+                return;
+            }
+
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var sig = new StringBuilder();
             try
@@ -179,7 +252,6 @@ namespace EM.MatchCenterAndLife
             }
             catch { }
 
-            int budget = team.OperationalBudget + team.TransferBudget;
             string signature = sig.ToString();
 
             // Re-prime whenever first entering a career or switching between saves/teams.
@@ -187,6 +259,7 @@ namespace EM.MatchCenterAndLife
             {
                 _lastPolledCareer = curCareer;
                 _lastSquadSig = signature;
+                _lastSquadQuickHash = quickHash;
                 _lastBudget = budget;
                 return;
             }
@@ -225,6 +298,7 @@ namespace EM.MatchCenterAndLife
             }
 
             _lastSquadSig = signature;
+            _lastSquadQuickHash = quickHash;
             _lastBudget = budget;
         }
 
