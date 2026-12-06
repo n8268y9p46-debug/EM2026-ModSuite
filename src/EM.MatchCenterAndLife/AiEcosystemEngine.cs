@@ -236,12 +236,139 @@ namespace EM.MatchCenterAndLife
             }
         }
 
+        private static string FormatPhysicalStatus(DataPlayer p, out bool isUnavailable, out string benchReason)
+        {
+            isUnavailable = false;
+            benchReason = "";
+            if (p == null) return "";
+            try
+            {
+                var ps = p.PhysicalStatus;
+                if (ps == null) return "";
+                var st = ps.CurrentStatus;
+                if (st == PhysicalStatusType.Active)
+                    return p.IsPhysicallyDown ? "身体偏疲惫" : "";
+
+                string label = st switch
+                {
+                    PhysicalStatusType.Injured => "受伤休养中(无法出战)",
+                    PhysicalStatusType.Sick => "生病休养中(无法出战)",
+                    PhysicalStatusType.Vacation => "休假中(暂离阵容)",
+                    PhysicalStatusType.OnEvent => "参加外部活动中(暂离阵容)",
+                    _ => ""
+                };
+                if (string.IsNullOrEmpty(label)) return "";
+
+                isUnavailable = true;
+                benchReason = st switch
+                {
+                    PhysicalStatusType.Injured => "因受伤休养无法出战",
+                    PhysicalStatusType.Sick => "因生病休养无法出战",
+                    PhysicalStatusType.Vacation => "因休假暂离",
+                    PhysicalStatusType.OnEvent => "因参加外部活动暂离",
+                    _ => ""
+                };
+
+                string extra = "";
+                try
+                {
+                    var cur = ps.Current;
+                    if (cur != null)
+                    {
+                        var extras = new List<string>();
+                        if (cur.Duration > 0 && cur.Date.Year >= 2000)
+                        {
+                            var today = LifeStateStore.GetGameDate();
+                            int elapsed = Math.Max(0, (today.Date - new DateTime(cur.Date.Year, cur.Date.Month, cur.Date.Day)).Days);
+                            int rem = Math.Max(1, cur.Duration - elapsed);
+                            extras.Add($"预计还需约{rem}天恢复");
+                        }
+                        else if (cur.Duration > 0)
+                        {
+                            extras.Add($"周期约{cur.Duration}天");
+                        }
+                        string reasonStr = cur.Reason.ToString();
+                        if (!string.IsNullOrWhiteSpace(reasonStr) &&
+                            (reasonStr.IndexOf("Doctor", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             reasonStr.IndexOf("Treat", StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            extras.Add("正在接受医生治疗");
+                        }
+                        if (extras.Count > 0)
+                            extra = "，" + string.Join("，", extras);
+                    }
+                }
+                catch { }
+
+                return label + extra;
+            }
+            catch { return ""; }
+        }
+
+        private static string FormatMentalStatus(DataPlayer p)
+        {
+            if (p == null) return "";
+            try
+            {
+                var ms = p.MentalStatus;
+                if (ms == null) return "";
+                return ms.CurrentStatus switch
+                {
+                    MentalStatusType.Crushed => "心态崩溃",
+                    MentalStatusType.Burnout => "职业倦怠/精疲力竭",
+                    MentalStatusType.Irritated => "烦躁不满",
+                    MentalStatusType.Depressed => "情绪低落",
+                    MentalStatusType.Nervous => "紧张焦虑",
+                    MentalStatusType.Focused => "高度专注",
+                    MentalStatusType.Happy => "心情愉快",
+                    MentalStatusType.Motivated => "斗志昂扬",
+                    MentalStatusType.Charged => "极度亢奋",
+                    _ => ""
+                };
+            }
+            catch { return ""; }
+        }
+
+        private static string DescribeSkillTier(float rating)
+        {
+            if (rating >= 17.5f) return "世界顶级巨星级";
+            if (rating >= 15.5f) return "一线明星核心级";
+            if (rating >= 13.5f) return "成熟职业主力级";
+            if (rating >= 11.0f) return "轮换/成长型选手";
+            return "青训/潜力新人级";
+        }
+
+        private static string DescribeFormTier(int form)
+        {
+            if (form >= 85) return "近期手感火热";
+            if (form >= 68) return "近期状态良好";
+            if (form >= 50) return "近期状态平稳";
+            return "近期状态低迷";
+        }
+
+        private static string DescribeMoraleTier(float morale)
+        {
+            if (morale >= 14f) return "士气高涨";
+            if (morale >= 8f) return "士气平稳";
+            return "士气低落";
+        }
+
+        private static string DescribeFitnessTier(float fitness)
+        {
+            if (fitness >= 14f) return "体能充沛";
+            if (fitness >= 8f) return "体能正常";
+            return "体能偏疲惫";
+        }
+
         public static string FormatPlayerFactLine(DataPlayer p, bool? isStarterOverride = null)
         {
             if (p == null) return "";
-            float morale = 0f, fitness = 0f;
+            float morale = 10f, fitness = 10f;
             try { morale = p.Attributes.GetValue(AttributeType.Morale); } catch { }
             try { fitness = p.Attributes.GetValue(AttributeType.Fitness); } catch { }
+
+            string physStr = FormatPhysicalStatus(p, out bool isUnavailable, out string benchReason);
+            string mentalStr = FormatMentalStatus(p);
 
             bool onBench = false;
             try
@@ -250,9 +377,20 @@ namespace EM.MatchCenterAndLife
                 onBench = isStarterOverride.HasValue ? !isStarterOverride.Value : (team != null && DataPlayer.IsOnBench(team, p));
             }
             catch { }
-            string rosterPos = onBench
-                ? (p.BenchRestlessnessWeeks > 0 ? $"替补席(已坐板凳{p.BenchRestlessnessWeeks}周)" : "替补席")
-                : "主力首发";
+            string rosterPos;
+            if (onBench)
+            {
+                if (isUnavailable && !string.IsNullOrEmpty(benchReason))
+                    rosterPos = $"暂列替补席({benchReason})";
+                else
+                    rosterPos = p.BenchRestlessnessWeeks > 0 ? $"替补席(已坐板凳{p.BenchRestlessnessWeeks}周)" : "替补席";
+            }
+            else
+            {
+                rosterPos = isUnavailable && !string.IsNullOrEmpty(benchReason)
+                    ? $"主力名单({benchReason})"
+                    : "主力首发";
+            }
 
             string roleStr = "";
             try { roleStr = !string.IsNullOrWhiteSpace(p.RawRole) ? p.RawRole : p.MainRole.ToString(); } catch { }
@@ -282,6 +420,8 @@ namespace EM.MatchCenterAndLife
             catch { }
 
             var flags = new List<string>();
+            if (!string.IsNullOrEmpty(physStr)) flags.Add($"身体:{physStr}");
+            if (!string.IsNullOrEmpty(mentalStr)) flags.Add($"心理:{mentalStr}");
             if (p.IsIGL) flags.Add("IGL指挥");
             if (p.WantsTransfer)
             {
@@ -291,14 +431,19 @@ namespace EM.MatchCenterAndLife
             }
             if (p.WageDemandPending) flags.Add("有加薪诉求");
             if (p.WillRetire) flags.Add("已宣布将退役");
-            string flagPart = flags.Count > 0 ? ", 状态标签=[" + string.Join("/", flags) + "]" : "";
+            string flagPart = flags.Count > 0 ? ", 特殊状态=[" + string.Join(" | ", flags) + "]" : "";
 
             int age = 0, salary = 0, cost = 0;
             try { age = p.Age; } catch { }
             try { salary = p.Salary; } catch { }
             try { cost = p.TransferCost; } catch { }
 
-            return $"{p.Nick}[{rosterPos}{rolePart}, {age}岁]: 评分 {p.Rating:0.0}, Form {p.Form}, PR {p._prRating}, 士气 {morale:0.0}, 体能 {fitness:0.0}, 薪资 ${salary:N0}, 参考身价 ${cost:N0}{contractPart}{flagPart}";
+            string skillTier = DescribeSkillTier(p.Rating);
+            string formTier = DescribeFormTier(p.Form);
+            string moraleTier = DescribeMoraleTier(morale);
+            string fitnessTier = DescribeFitnessTier(fitness);
+
+            return $"{p.Nick}[{rosterPos}{rolePart}, {age}岁]: 实力定位={skillTier}, {formTier}, {moraleTier}, {fitnessTier}, 薪资 ${salary:N0}, 参考身价 ${cost:N0}{contractPart}{flagPart}";
         }
 
         public static string FormatMvpWithSide(DataMatch match, string myTeamId)
@@ -334,7 +479,7 @@ namespace EM.MatchCenterAndLife
                     }
                     starters.Sort((a, b) => b.Rating.CompareTo(a.Rating));
                     for (int i = 0; i < Math.Min(3, starters.Count); i++)
-                        starNicks.Add($"{starters[i].Nick}({starters[i].Rating:0.0})");
+                        starNicks.Add(starters[i].Nick);
                 }
                 string roster = starNicks.Count > 0 ? $"，主力核心: {string.Join("/", starNicks)}" : "";
                 return $"{opp.Name}（对手，VRS 世界 #{rank} / {ers:0}分{roster}）";
@@ -611,7 +756,8 @@ namespace EM.MatchCenterAndLife
                    "2. JSON 中必须先生成 \"consequences\"（先决定本次事件对游戏数值的真实后果），紧接着再生成 \"narrative\"（围绕你刚才决定的后果写出完全自洽、合情合理的中文叙事文案与弹幕）。两者必须高度一致：若你给了负 PR 或负士气，文案中必须清晰体现争议或不满；若你给了高额预算或正 PR，文案必须合理化为何赢得认可！\n" +
                    "3. 严禁修改 VRS 排位分（本系统不干预正赛 VRS）。\n" +
                    "4. 不要在文案中使用 Emoji 表情符号（游戏字体不支持彩色 Emoji），请用纯中文、标点和数字。\n" +
-                   "5. 【视角与事实防混淆铁律】：严格区分“玩家俱乐部（我方/本队）”与“对手/对方俱乐部”、区分“卖方/出借方”与“买方/租入方”、区分“主力首发”与“替补席”、区分“我方队员 MVP”与“对手队员 MVP”；任何引用邮件正文中的“我们/我方”均属于发件方，不代表玩家俱乐部。所有排名、比分、金额与合同信息必须以输入档案为准，未提供的事实严禁编造。\n\n" +
+                   "5. 【视角与事实防混淆铁律】：严格区分“玩家俱乐部（我方/本队）”与“对手/对方俱乐部”、区分“卖方/出借方”与“买方/租入方”、区分“主力首发”与“替补席”、区分“我方队员 MVP”与“对手队员 MVP”；任何引用邮件正文中的“我们/我方”均属于发件方，不代表玩家俱乐部。所有排名、比分、金额与合同信息必须以输入档案为准，未提供的事实严禁编造。\n" +
+                   "6. 【自然人话与伤病状态铁律】：所有发言必须像真实电竞圈人物的自然口吻，严禁像机器人一样把游戏内部面板数值念出口（禁止说“评分16.5”“状态97”“Form 97”“士气/体能XX”等量化游戏属性；真实世界概念如比分、年龄、薪资、转会费、VRS排名、休养天数可自然提及）。若档案标明某选手处于受伤/生病/休假/参加外部活动状态，必须尊重该客观事实，不得将其误读为被无故雪藏或要求带伤强行出战。\n\n" +
                    "【本角色允许的数值范围】\n" + bounds + "\n\n" +
                    "【必须严格遵守的 JSON 结构】\n{\n" +
                    "  \"consequences\": {\n" +

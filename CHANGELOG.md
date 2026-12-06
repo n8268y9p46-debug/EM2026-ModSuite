@@ -276,3 +276,11 @@
 - **`EM.MatchCenterAndLife`（[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)）**：
   - 将 `IsHighPriorityOverlayOpen()`（内部执行 `UnityEngine.Object.FindObjectsOfType<Canvas>()`）从“每次鼠标左键松开无条件执行”调整为**仅在坐标实际命中首页直播按钮或赛前/赛后采访按钮矩形时才执行**，在完全保留 F9/F10/GodPanel 防穿透保护的同时消除其余所有界面点击（含切页、阵容、收件箱等）的冗余全场景扫描。
 - **构建与三方同步**：`HullMatchCenterAndLife.dll`（包含本轮点击路径优化与上一轮闭门会议 AI 视角提示词修复）`Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏插件目录及 `Release` 发布包，三方 SHA-256 一致（`61E6EFE4D948E771DEF52F744BD033FEF6EAC5A1D5C0F6C1D3F370649175E0A3`）。
+
+
+## 2026-12-06（AI 选手档案接入真实伤病/休养/心理状态，全面消除“机器人念面板数值”话术）
+
+- **`EM.MatchCenterAndLife`（[AiEcosystemEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)、[TeamMeetingModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TeamMeetingModule.cs)、[PressConferenceModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/PressConferenceModule.cs)）**：
+  - **补全真实身体与心理状态上下文**：`FormatPlayerFactLine` 接入原版 `DataUser.PhysicalStatus`（`Injured` 受伤休养 / `Sick` 生病休养 / `Vacation` 休假 / `OnEvent` 外部活动，含预计剩余恢复天数与医生治疗状态）与 `DataUser.MentalStatus`（10 档心理状态中文映射）；当球员因伤病/休假/外部活动而处于替补席时，明确标为 `暂列替补席(因受伤休养无法出战)` 等原因，杜绝 AI 球员无视自身伤病抱怨“被无故雪藏”或要求带伤强行出战。
+  - **去机器人化自然语言改造**：将 `FormatPlayerFactLine` 中的抽象游戏数值（`评分 16.5 / Form 97 / PR / 士气 / 体能`）与 `BuildOpponentBrief` 中的对手评分括号替换为人类自然定性档位（如 `一线明星核心级 / 近期手感火热 / 士气高涨 / 体能充沛`），仅保留真实世界会谈及的数字（年龄、薪资、身价、合同到期、比分、VRS 排名、休养天数），并在闭门会议、新闻发布会与全局 AI 生态提示词中同步加入“严禁口播游戏内部量化数值”与“伤病休养事实铁律”。
+- **构建与三方同步**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏插件目录及 `Release` 发布包，三方 SHA-256 一致（`13B38F3D4A288179670331D50FBE55A24A6E3F06F6758F6174831933BAA6074E`）。
