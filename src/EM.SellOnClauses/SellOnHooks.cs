@@ -44,16 +44,9 @@ namespace EM.SellOnClauses
             PatchMethod(harmony, typeof(ContractEngine), "DeactivatedOffer",
                 postfix: nameof(DeactivatedOffer_Postfix));
 
-            // 6. Email body note for pending sell-on (non-destructive Postfix on EmailView.SetupBody if present)
-            var emailViewType = AccessTools.TypeByName("EmailView");
-            if (emailViewType != null)
-            {
-                var setupBody = AccessTools.Method(emailViewType, "SetupBody");
-                if (setupBody != null)
-                {
-                    harmony.Patch(setupBody, postfix: new HarmonyMethod(typeof(SellOnHooks), nameof(EmailView_SetupBody_Postfix)));
-                }
-            }
+            // 6. Email body note for pending sell-on (strongly-typed, zero-reflection Postfix on EmailView.SetupBody)
+            PatchMethod(harmony, typeof(EmailView), nameof(EmailView.SetupBody),
+                postfix: nameof(EmailView_SetupBody_Postfix));
         }
 
         private static void PatchMethod(Harmony harmony, Type targetType, string methodName, string prefix = null, string postfix = null, string finalizer = null)
@@ -374,15 +367,14 @@ namespace EM.SellOnClauses
             }
         }
 
-        private static void EmailView_SetupBody_Postfix(object __instance)
+        private static void EmailView_SetupBody_Postfix(EmailView __instance)
         {
             if (SellOnConfig.Enabled == null || !SellOnConfig.Enabled.Value || __instance == null) return;
+            // Instant O(1) exit on 99% of emails when no pending sell-on offers exist!
+            if (!SellOnStateStore.HasPendingOffers) return;
             try
             {
-                // Safely inspect EmailView's current DataEmail & body TMP_Text via reflection (no hard dependency)
-                var t = __instance.GetType();
-                var emailProp = t.GetProperty("_email", AccessTools.all) ?? t.GetProperty("Email", AccessTools.all);
-                var dataEmail = emailProp?.GetValue(__instance) as DataEmail;
+                var dataEmail = __instance._email;
                 if (dataEmail == null) return;
 
                 var content = dataEmail.Content;
@@ -396,10 +388,7 @@ namespace EM.SellOnClauses
                 var pending = SellOnStateStore.FindPendingOffer(offer.Id, offer.UserId, offer.TeamInput, offer.TeamOutput);
                 if (pending == null || pending.Percent <= 0) return;
 
-                var bodyProp = t.GetProperty("_bodyBeforeContent", AccessTools.all)
-                               ?? t.GetProperty("_bodyText", AccessTools.all)
-                               ?? t.GetProperty("_body", AccessTools.all);
-                var tmp = bodyProp?.GetValue(__instance) as TMPro.TMP_Text;
+                var tmp = __instance._bodyBeforeContent ?? __instance._bodyAfterContent;
                 if (tmp == null) return;
 
                 string cur = tmp.text ?? "";

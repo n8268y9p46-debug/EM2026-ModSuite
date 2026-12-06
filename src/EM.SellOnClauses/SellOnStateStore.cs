@@ -91,7 +91,12 @@ namespace EM.SellOnClauses
         private static string _cachedPersistentDataPath = "";
         private static string _loadedPath = "";
         private static string _loadedCareerKey = "";
+        private static string _cachedSlotName = "";
+        private static string _cachedSlotCareerId = "";
+        private static volatile bool _hasPendingOffers;
         private static SellOnSaveData _data = new SellOnSaveData();
+
+        public static bool HasPendingOffers => _hasPendingOffers;
 
         public static readonly ConcurrentQueue<MainThreadSettlementAction> PendingMainThreadActions
             = new ConcurrentQueue<MainThreadSettlementAction>();
@@ -115,16 +120,27 @@ namespace EM.SellOnClauses
                 try { teamId = GlobalValues.TeamId ?? ""; } catch { }
                 string slotName = ResolveSlotFolderName();
                 string careerId = "";
-                try
+                if (!string.IsNullOrWhiteSpace(slotName) && slotName != "slot_default")
                 {
-                    if (!string.IsNullOrWhiteSpace(slotName) && slotName != "slot_default")
+                    if (string.Equals(_cachedSlotName, slotName, StringComparison.Ordinal) && !string.IsNullOrEmpty(_cachedSlotCareerId))
                     {
-                        var meta = SlotController.GetSlotMeta(slotName) ?? SlotController.ReadSlotMeta(slotName);
-                        if (meta != null && meta.SlotId == slotName)
-                            careerId = string.IsNullOrEmpty(meta.CloudId) ? ("local_" + meta.StartGameDate.Ticks) : meta.CloudId;
+                        careerId = _cachedSlotCareerId;
+                    }
+                    else
+                    {
+                        try
+                        {
+                            var meta = SlotController.GetSlotMeta(slotName) ?? SlotController.ReadSlotMeta(slotName);
+                            if (meta != null && meta.SlotId == slotName)
+                            {
+                                careerId = string.IsNullOrEmpty(meta.CloudId) ? ("local_" + meta.StartGameDate.Ticks) : meta.CloudId;
+                                _cachedSlotName = slotName;
+                                _cachedSlotCareerId = careerId;
+                            }
+                        }
+                        catch { }
                     }
                 }
-                catch { }
                 return !string.IsNullOrWhiteSpace(careerId) ? $"{slotName}__{careerId}" : $"{slotName}__{teamId}";
             }
             catch
@@ -184,6 +200,7 @@ namespace EM.SellOnClauses
                 _loadedPath = path;
                 _loadedCareerKey = careerKey;
                 _data = LoadFromDiskLocked(path, careerKey);
+                _hasPendingOffers = _data.PendingOffers != null && _data.PendingOffers.Count > 0;
             }
         }
 
@@ -285,12 +302,14 @@ namespace EM.SellOnClauses
 
                 if (entry.Percent > 0)
                     _data.PendingOffers.Add(entry);
+                _hasPendingOffers = _data.PendingOffers.Count > 0;
             }
             Save();
         }
 
         public static PendingSellOnOffer FindPendingOffer(string offerId, string playerId, string buyerTeamId, string sellerTeamId)
         {
+            if (!_hasPendingOffers) return null;
             EnsureLoadedForCurrentCareer();
             lock (Gate)
             {
@@ -333,6 +352,7 @@ namespace EM.SellOnClauses
                 {
                     found = ClonePending(_data.PendingOffers[idx]);
                     _data.PendingOffers.RemoveAt(idx);
+                    _hasPendingOffers = _data.PendingOffers.Count > 0;
                 }
             }
 
@@ -354,6 +374,7 @@ namespace EM.SellOnClauses
                      string.Equals(x.BuyerTeamId, buyerTeamId, StringComparison.Ordinal) &&
                      string.Equals(x.SellerTeamId, sellerTeamId, StringComparison.Ordinal)));
                 removed = _data.PendingOffers.Count != before;
+                _hasPendingOffers = _data.PendingOffers.Count > 0;
             }
             if (removed) Save();
         }

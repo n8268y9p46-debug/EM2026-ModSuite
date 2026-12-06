@@ -239,3 +239,11 @@
 - **`EM.ClubAndTourneySuite`（[ClubAndTourneyPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)）**：
   - 优化 `AutoAlpha`：`src.isReadable == true` 时直接走内存 `GetPixels32()` 零 GPU 管线停顿，不再无条件创建 `RenderTexture` + `ReadPixels`；对 `>1024` 不可读大图集直接跳过，显著缓解切入阵容页时的加载卡顿。
 - **构建与三方同步**：`HullMatchCenterAndLife.dll`（`6696A5A555FA1B53E8A643A9EA1A4977B25ECA60076C383947F9600454D84AE9`）与 `EM.ClubAndTourneySuite.dll`（`DBB80EAA47006C3D6F834328ED7F7401F7549B23330031E9EE6FC11F021BAFB2`）`Release` 编译 `0` 警告 `0` 错误，三方 SHA-256 一致。
+
+## 2026-12-06（修复邮件「报名」按钮被 TOR 静默拦截与切换邮件反射/读盘卡顿）
+
+- **`EM.HullRealizationSupplement`（[MajorAndTorInvitationEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.HullRealizationSupplement/MajorAndTorInvitationEngine.cs)）**：
+  - 修复 `OnTryRegisterPlayerPrefix` 对已记录拒绝的赛事静默返回 `TournamentRegistration.Refused` 导致收件箱「报名」按钮看似失效无响应的问题（日志曾连打 8 次 `Blocked re-registration`）；现仅对 AI 队拦截，放行玩家在收件箱主动点击官方邀请邮件的「报名」按钮。
+- **`EM.SellOnClauses`（[SellOnHooks.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnHooks.cs)、[SellOnStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnStateStore.cs)）**：
+  - 将 `EmailView.SetupBody` 钩子改为强类型零反射，并在无谈判中二转条款（`!HasPendingOffers`）时 O(1) 立即短路；缓存槽位 `CareerId` 避免每次切邮件或定时检查重复调用 `SlotController.ReadSlotMeta()` 读盘。
+- **构建状态**：`HullRealizationSupplement.dll` 与 `HullSellOnClauses.dll` 均已 `Release` 编译 `0` 警告 `0` 错误并同步至 `Release`（检测到游戏正在运行，待关闭游戏后同步至游戏目录）。

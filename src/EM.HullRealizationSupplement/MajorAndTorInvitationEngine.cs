@@ -819,11 +819,16 @@ namespace EM.HullRealizationSupplement
             try
             {
                 if (tournament == null || team == null) return true;
+                // Never silently swallow the user's own explicit click on an active invitation email's "Register" button
+                // (silently returning Refused makes the inbox button look completely broken with zero feedback).
+                // TOR decline checks still apply to AI teams and future invitation eligibility.
+                if (DataTeam.IsOwnedByUser(team)) return true;
+
                 if (SupplementConfig.EnableTorThirdPartyRules.Value &&
                     !string.IsNullOrEmpty(tournament.Id) &&
                     CareerVrsStateStore.HasDeclinedTournament(tournament.Id, team.Id))
                 {
-                    _log?.LogInfo($"[HullRealization] Blocked re-registration for [{team.Name}] into [{tournament.Name}] (TOR: previously declined).");
+                    _log?.LogInfo($"[HullRealization] Blocked AI re-registration for [{team.Name}] into [{tournament.Name}] (TOR: previously declined).");
                     __result = TournamentRegistration.Refused;
                     return false;
                 }
