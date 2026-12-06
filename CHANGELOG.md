@@ -261,3 +261,11 @@
   - **`TransferEventWatcher` 500 封收件箱与阵容轮询零 GC 化**：`ScanRecentEmails` 新增收件箱数量与最新邮件指针比对，未变化时 `0` 分配直接跳过（此前每 `2s` 遍历全部 500 封邮件的正文与标题）；`PollSquadAndBudget` 新增整数滚动哈希快检。
   - **窗口换肤合批提速**：将 `GlobalUiOverhaulModule` 单帧上限提升至 `256`（`2.8ms`），让新窗口在切页后 1–2 帧内完成换肤，避免连续 8–10 帧反复触发主 Canvas 整页重建。
 - **全量构建与三方同步**：全部 7 个插件 `Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏目录与 `Release` 发布目录（备份 `20261206_221818`，7 个 DLL 三方 SHA-256 全部一致）。
+
+
+## 2026-12-06（修复队内闭门会议 AI 备选回复选项错用队员视角的问题）
+
+- **`EM.MatchCenterAndLife`（[TeamMeetingModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TeamMeetingModule.cs)）**：
+  - 修复 `RequestPlayerQuestion` 的系统提示词：此前提示词开头固定为“你是CS2职业选手，必须完全以该球员本人身份说话”，且未在 `options` 说明中指明发言主体，导致 AI 把供玩家（俱乐部经理）点击的 4 条备选回复也写成了球员第一人称口吻。
+  - 现改为“闭门一对一谈心会议对话编剧”双重角色设定，明确区分：`mood`/`question` 严格以球员第一人称向经理提问；`options` 4 条（坦诚/强硬/安抚/幽默）严格以**玩家（俱乐部经理/主教练）**第一人称当面回复球员，并附加禁止队员口吻反例约束与明确的 JSON 字段模板。
+- **构建状态**：`EM.MatchCenterAndLife` `Release` 编译 `0` 警告 `0` 错误（SHA-256：`D5DDA81CFE7CFED885658C54D7CF48DCA03C70DE8DCC347464049AE59970B341`），已同步更新 `Release` 发布包（检测到游戏进程运行中，待关闭游戏后同步至游戏目录）。
