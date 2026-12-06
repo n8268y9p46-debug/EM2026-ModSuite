@@ -38,3 +38,8 @@ DOCS_INDEX.md
 /BUG检查报告.md
 /EM2026_*检查汇总_*.md
 /STATIC_AUDIT_*.md
+
+# Temporary development audit & bug reports (keep local only)
+BUG检查报告.md
+EM2026_最近两轮检查汇总_*.md
+STATIC_AUDIT_*.md
