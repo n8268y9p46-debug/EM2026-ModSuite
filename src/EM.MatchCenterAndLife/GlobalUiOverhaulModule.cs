@@ -23,14 +23,19 @@ namespace EM.MatchCenterAndLife
         private static readonly string[] EdgeShadowNames = { "upShadow", "downShadow", "leftShadow", "rightShadow" };
 
         private static MainSceneBgContoller _msbc;
+        private static GameObject _bg3dRoot;
+        private static bool _bg3dSearchAttempted;
         private static RawImage _pageBackdrop;
         private static Transform _mainWindowsTr;
         private static Transform _windowsTr;
         private static Transform _popupsTr;
         private static float _popupCheckTimer;
+        private static float _backdropPollTimer;
         private static string _lastWindowName;
+        private static bool _lastCustomScreenOpen;
         private static bool _backdropApplied;
         private static bool _msbcThemed;
+        private static bool _logged3dBgToggle;
         private static int _styledCount;
         private static bool _loggedFirstReskin;
 
@@ -63,7 +68,37 @@ namespace EM.MatchCenterAndLife
 
             try
             {
-                EnsureBackdropAndCameras();
+                EnsureBackdropAndCamerasOnce();
+
+                // Detect window / custom-screen switches ONCE per frame (cheap cached string/bool check)
+                string curWin = "";
+                try { curWin = MainWindows.Instance?.CurrentWindowName ?? ""; } catch { }
+                bool customOpen = NativeShellIntegration.IsAnyCustomScreenOpen;
+
+                bool windowChanged = !string.Equals(curWin, _lastWindowName, StringComparison.Ordinal);
+                bool customChanged = customOpen != _lastCustomScreenOpen;
+
+                if (windowChanged || customChanged)
+                {
+                    _lastWindowName = curWin;
+                    _lastCustomScreenOpen = customOpen;
+                    Sync3dBgAndBackdropVisibility(curWin, customOpen);
+                    if (windowChanged && MatchCenterConfig.EnableVanillaPageReskin.Value)
+                    {
+                        _deferFrames = 2;
+                        _pendingScanRoot = null;
+                    }
+                }
+                else
+                {
+                    // Gentle 1.2s fallback in case an in-window 3D jersey/trophy/globe activates without changing window name
+                    _backdropPollTimer -= Time.unscaledDeltaTime;
+                    if (_backdropPollTimer <= 0f)
+                    {
+                        _backdropPollTimer = 1.2f;
+                        Sync3dBgAndBackdropVisibility(curWin, customOpen);
+                    }
+                }
 
                 if (!MatchCenterConfig.EnableVanillaPageReskin.Value)
                     return;
@@ -75,17 +110,7 @@ namespace EM.MatchCenterAndLife
                     return;
                 }
 
-                // 2. Detect window switches and defer scan by 2 frames so the switch itself has 0ms mod overhead
-                string curWin = "";
-                try { curWin = MainWindows.Instance?.CurrentWindowName ?? ""; } catch { }
-
-                if (!string.Equals(curWin, _lastWindowName, StringComparison.Ordinal))
-                {
-                    _lastWindowName = curWin;
-                    _deferFrames = 2;
-                    _pendingScanRoot = null;
-                }
-
+                // 2. Execute deferred window reskin 2 frames after switch so the switch itself has 0ms mod overhead
                 if (_deferFrames > 0)
                 {
                     _deferFrames--;
@@ -103,11 +128,11 @@ namespace EM.MatchCenterAndLife
                     return;
                 }
 
-                // 3. Gently check active popups every 1.0s (skips instantly when no popup is active)
+                // 3. Gently check active popups every 1.5s using O(1) childCount signature (zero GetComponentsInChildren polling)
                 _popupCheckTimer -= Time.unscaledDeltaTime;
                 if (_popupCheckTimer <= 0f)
                 {
-                    _popupCheckTimer = 1.0f;
+                    _popupCheckTimer = 1.5f;
                     QueueActivePopupIfNeeded();
                 }
             }
@@ -129,14 +154,23 @@ namespace EM.MatchCenterAndLife
 
         private static void ResetSessionHandles()
         {
+            if (_bg3dRoot != null)
+            {
+                try { if (!_bg3dRoot.activeSelf) _bg3dRoot.SetActive(true); } catch { }
+            }
             _backdropApplied = false;
             _msbcThemed = false;
             _msbc = null;
+            _bg3dRoot = null;
+            _bg3dSearchAttempted = false;
+            _logged3dBgToggle = false;
             _pageBackdrop = null;
             _mainWindowsTr = null;
             _windowsTr = null;
             _popupsTr = null;
             _lastWindowName = null;
+            _lastCustomScreenOpen = false;
+            _backdropPollTimer = 0f;
             _deferFrames = 0;
             _pendingScanRoot = null;
             _activeBatch = null;
@@ -149,13 +183,27 @@ namespace EM.MatchCenterAndLife
             _loggedFirstReskin = false;
         }
 
-        private static void EnsureBackdropAndCameras()
+        private static void EnsureBackdropAndCamerasOnce()
         {
-            // Keep 3dBg ACTIVE at all times so 3D team jerseys (_shirtControllers), 3D trophies
-            // (cupsController), and the 3D globe render natively without disappearing.
+            // Fast path: once initialized, zero per-frame IL2CPP/Unity calls!
+            if (_backdropApplied && _msbcThemed && _pageBackdrop != null && _bg3dSearchAttempted)
+                return;
+
             if (_msbc == null)
             {
                 try { _msbc = MainWindows.Instance?._msbc ?? UnityEngine.Object.FindObjectOfType<MainSceneBgContoller>(); }
+                catch { }
+            }
+
+            if (!_bg3dSearchAttempted)
+            {
+                _bg3dSearchAttempted = true;
+                try
+                {
+                    _bg3dRoot = GameObject.Find("3dBg");
+                    if (_bg3dRoot == null && _msbc != null)
+                        _bg3dRoot = _msbc.gameObject;
+                }
                 catch { }
             }
 
@@ -199,47 +247,68 @@ namespace EM.MatchCenterAndLife
                     var go = UiTheme.CreateRect(BackdropObjName, _mainWindowsTr,
                         Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                     go.transform.SetSiblingIndex(0);
-                    // Isolate backdrop in its own static sub-Canvas so it never causes root-canvas re-batching.
-                    var subCanvas = go.AddComponent<Canvas>();
-                    subCanvas.overrideSorting = false;
                     _pageBackdrop = go.AddComponent<RawImage>();
                     _pageBackdrop.color = Color.white;
                     _pageBackdrop.raycastTarget = false;
                 }
-            }
 
-            if (_pageBackdrop != null)
-            {
-                if (_pageBackdrop.transform.GetSiblingIndex() != 0)
-                    _pageBackdrop.transform.SetSiblingIndex(0);
-
-                var tex = UiTheme.GetPageBackdropTexture();
-                if (tex != null && _pageBackdrop.texture != tex)
-                    _pageBackdrop.texture = tex;
-
-                // Automatically hide the opaque 2D backdrop on screens that render 3D jerseys,
-                // 3D trophies, or 3D globes via the background camera.
-                bool show2dBackdrop = !ShouldReveal3dStage();
-                if (_pageBackdrop.gameObject.activeSelf != show2dBackdrop)
-                    _pageBackdrop.gameObject.SetActive(show2dBackdrop);
+                if (_pageBackdrop != null)
+                {
+                    var tex = UiTheme.GetPageBackdropTexture();
+                    if (tex != null && _pageBackdrop.texture != tex)
+                        _pageBackdrop.texture = tex;
+                }
             }
         }
 
-        private static bool ShouldReveal3dStage()
+        private static void Sync3dBgAndBackdropVisibility(string curWin, bool customOpen)
         {
-            if (NativeShellIntegration.IsAnyCustomScreenOpen)
-                return false;
+            if (_pageBackdrop == null) return;
 
+            bool reveal3d = !customOpen && ShouldReveal3dStage(curWin);
+            bool show2dBackdrop = !reveal3d;
+
+            // Like iamgri mod's Backdrop.Hide(): disable the heavy 3dBg scene completely on standard 2D pages
+            // so the GPU never renders a full 3D environment behind an opaque 2D backdrop (eliminating double full-screen overdraw).
+            // Re-enable 3dBg on demand only for 3D jersey / trophy / globe screens.
+            if (_bg3dRoot != null)
+            {
+                try
+                {
+                    if (_bg3dRoot.activeSelf != reveal3d)
+                    {
+                        _bg3dRoot.SetActive(reveal3d);
+                        if (!_logged3dBgToggle)
+                        {
+                            _logged3dBgToggle = true;
+                            MatchCenterPlugin.LogSource?.LogInfo(
+                                $"[HullMatchCenter] 3dBg dynamic power-save active (currently {(reveal3d ? "ON for 3D stage" : "OFF on 2D page")}).");
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (_pageBackdrop.gameObject.activeSelf != show2dBackdrop)
+            {
+                if (show2dBackdrop && _pageBackdrop.transform.GetSiblingIndex() != 0)
+                    _pageBackdrop.transform.SetSiblingIndex(0);
+                _pageBackdrop.gameObject.SetActive(show2dBackdrop);
+            }
+        }
+
+        private static bool ShouldReveal3dStage(string winName)
+        {
             try
             {
                 var mw = MainWindows.Instance;
-                string winName = mw?.CurrentWindowName ?? "";
                 string objName = mw?._currentWindow != null ? (mw._currentWindow.gameObject.name ?? "") : "";
 
                 if (Is3dStageName(winName) || Is3dStageName(objName))
                     return true;
 
-                if (_msbc != null)
+                // Only inspect 3D sub-controllers if 3dBg is currently active (avoid unnecessary array marshaling when 3dBg is off)
+                if (_msbc != null && (_bg3dRoot == null || _bg3dRoot.activeSelf))
                 {
                     if (_msbc.cupsController != null && _msbc.cupsController.currentShowing >= 0)
                         return true;
@@ -376,13 +445,16 @@ namespace EM.MatchCenterAndLife
 
         private static int ComputeWindowDirtySignature(Transform root)
         {
-            int sig = root.childCount * 397;
-            try
+            // Pure O(1) structural signature (zero GetComponentsInChildren<Image> allocations!)
+            int count = root.childCount;
+            int sig = count * 397;
+            int limit = Math.Min(count, 16);
+            for (int i = 0; i < limit; i++)
             {
-                var imgs = root.GetComponentsInChildren<Image>(false);
-                if (imgs != null) sig ^= imgs.Length;
+                var ch = root.GetChild(i);
+                if (ch != null)
+                    sig = (sig * 31) ^ (ch.childCount + (ch.gameObject.activeSelf ? 1024 : 0));
             }
-            catch { }
             return sig;
         }
 
@@ -412,7 +484,7 @@ namespace EM.MatchCenterAndLife
                 _activeBatchRoot = root;
                 _activeBatchIsPopup = isPopup;
                 _activeBatchIndex = 0;
-                _activeBatchTargetSig = (root.childCount * 397) ^ arr.Length;
+                _activeBatchTargetSig = ComputeWindowDirtySignature(root);
 
                 PumpActiveReskinBatch();
             }

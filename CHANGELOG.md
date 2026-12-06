@@ -222,3 +222,11 @@
 - **`EM.MatchCenterAndLife`（[MatchCenterPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/MatchCenterPlugin.cs)、[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)）**：消除生涯界面中每 `0.6s` 无条件触发的全场景 `FindObjectOfType<SimulationMod>()` 扫描（仅在离开生涯且无活跃战队时才检测），并将场景检测放宽至 `1.2s`、按钮状态检测由 `0.20s` 放宽至 `0.65s`。
 - **`EM.ClubAndTourneySuite`（[ClubAndTourneyPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)）**：将未安装 GodPanel 时的反射连接重试限制为最多 5 次（不再永久轮询），并将低频覆盖层 Tick 由 `0.25s` 放宽至 `0.60s`。
 - **构建与同步**：全部 7 个插件 `Release` 编译 `0` 警告 `0` 错误，已同步至游戏目录与 `Release` 发布目录（备份 `20261206_192056`）。
+
+## 2026-12-06（参照 `iamgri mod` 背景策略修复全局 UI 背景卡顿与 GPU 双重重绘）
+
+- **`EM.MatchCenterAndLife`（[GlobalUiOverhaulModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/GlobalUiOverhaulModule.cs)）**：
+  - **2D 页面按需关闭 `3dBg`**：参照 `iamgri mod`（`EMSkinCore.Backdrop`）直接关闭重度 3D 场景的做法，在首页/邮件/阵容/转会/财务/CSTV 等普通 2D 页面将 `3dBg` 设为 `SetActive(false)`，仅留轻量相机底色 + 静态 2D 渐变底图，彻底消除“3D 背景全天候渲染 + 全屏 2D 底图盖顶”的双重全屏 Overdraw；切至俱乐部/球衣/奖杯/赛事/基地等需要 3D 舞台的页面时再按需开启 `3dBg`。
+  - **移除每帧 60 FPS 背景与 3D 控制器扫描**：将 `EnsureBackdropAndCamerasOnce()` 改为初始化一次后零开销快路径，背景与 `3dBg` 显隐切换仅在窗口名或 CSTV 状态变化时触发（辅以 `1.2s` 低频兜底），并移除 `_pageBackdrop` 多余的嵌套 `Canvas`。
+  - **零分配弹窗脏检测**：`ComputeWindowDirtySignature` 改为纯 O(1) 的 `childCount` 签名，消除弹窗开启时每 `1.0s` 执行一次的 `GetComponentsInChildren<Image>(false)` 整树枚举，轮询间隔放宽至 `1.5s`。
+- **构建与三方同步**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误，三方 SHA-256 一致（`427040422FD40A74ACA2B4751320060103B489C628FA347B429DF1515D6FA440`）。
