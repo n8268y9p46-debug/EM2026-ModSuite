@@ -122,6 +122,15 @@ namespace EM.MatchCenterAndLife
         public bool IsAi { get; set; }
     }
 
+    public sealed class BannedReporterRecord
+    {
+        public string ReporterName { get; set; } = "";
+        public string Outlet { get; set; } = "";
+        public string BannedDate { get; set; } = "";
+        public string Reason { get; set; } = "";
+        public int RemainingPresses { get; set; } = 6;
+    }
+
     public sealed class SocialFeedComment
     {
         public string Author { get; set; } = "";
@@ -174,6 +183,10 @@ namespace EM.MatchCenterAndLife
         public HashSet<string> CompletedPostPressMatchIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> AnsweredPressQuestionKeys { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public List<PressConferenceRecord> PressHistory { get; set; } = new();
+        public List<BannedReporterRecord> BannedReporters { get; set; } = new();
+        public string MediaClimate { get; set; } = "normal"; // normal | cautious | hostile
+        public int MediaClimateRemainingPresses { get; set; } = 0;
+        public string LastDecayedPressMatchKey { get; set; } = "";
         public List<SocialFeedPost> SocialPosts { get; set; } = new();
 
         // Daily automatic AI call budget tracking (real-world date string yyyy-MM-dd)

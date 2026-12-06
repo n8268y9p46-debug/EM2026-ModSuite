@@ -467,6 +467,7 @@ namespace EM.MatchCenterAndLife
             if (match == null)
                 return new List<PressQuestionItem>();
 
+            DecayMediaRelationsOnNewPress(phase, match);
             var c = CaptureContext(phase, match);
             var list = phase == PressPhase.PreMatch
                 ? new List<PressQuestionItem>
@@ -481,10 +482,155 @@ namespace EM.MatchCenterAndLife
                     BuildPostMatchLockerRoomQuestion(c),
                     BuildPostMatchHardballQuestion(c)
                 };
+            ApplyReporterReplacements(list);
             var aiQuestion = GetCachedAiQuestion(phase, match, list.Count - 1);
             if (aiQuestion != null && list.Count > 0)
                 list[list.Count - 1] = aiQuestion;
             return list;
+        }
+
+        private static void DecayMediaRelationsOnNewPress(PressPhase phase, DataMatch match)
+        {
+            if (match == null || string.IsNullOrEmpty(match.Id)) return;
+            try
+            {
+                var st = LifeStateStore.Current;
+                if (st == null) return;
+                string key = $"{(int)phase}:{match.Id}";
+                if (string.Equals(st.LastDecayedPressMatchKey, key, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                st.LastDecayedPressMatchKey = key;
+                bool changed = false;
+                if (st.BannedReporters != null && st.BannedReporters.Count > 0)
+                {
+                    for (int i = st.BannedReporters.Count - 1; i >= 0; i--)
+                    {
+                        var b = st.BannedReporters[i];
+                        if (b == null) { st.BannedReporters.RemoveAt(i); changed = true; continue; }
+                        b.RemainingPresses--;
+                        if (b.RemainingPresses <= 0)
+                            st.BannedReporters.RemoveAt(i);
+                        changed = true;
+                    }
+                }
+                if (st.MediaClimateRemainingPresses > 0)
+                {
+                    st.MediaClimateRemainingPresses--;
+                    if (st.MediaClimateRemainingPresses <= 0)
+                        st.MediaClimate = "normal";
+                    changed = true;
+                }
+                if (changed)
+                    LifeStateStore.Save();
+            }
+            catch { }
+        }
+
+        private static bool IsReporterBanned(LifeSaveState st, string reporterName, string outlet)
+        {
+            if (st?.BannedReporters == null || st.BannedReporters.Count == 0) return false;
+            for (int i = 0; i < st.BannedReporters.Count; i++)
+            {
+                var b = st.BannedReporters[i];
+                if (b == null || b.RemainingPresses <= 0) continue;
+                if (!string.IsNullOrWhiteSpace(b.ReporterName) && !string.IsNullOrWhiteSpace(reporterName) &&
+                    (reporterName.IndexOf(b.ReporterName, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     b.ReporterName.IndexOf(reporterName, StringComparison.OrdinalIgnoreCase) >= 0))
+                    return true;
+                if (!string.IsNullOrWhiteSpace(b.Outlet) && !string.IsNullOrWhiteSpace(outlet) &&
+                    string.Equals(b.Outlet, outlet, StringComparison.OrdinalIgnoreCase) &&
+                    string.IsNullOrWhiteSpace(b.ReporterName))
+                    return true;
+            }
+            return false;
+        }
+
+        private static void ApplyReporterReplacements(List<PressQuestionItem> list)
+        {
+            if (list == null || list.Count == 0) return;
+            try
+            {
+                var st = LifeStateStore.Current;
+                if (st == null) return;
+                bool cautious = string.Equals(st.MediaClimate, "cautious", StringComparison.OrdinalIgnoreCase) &&
+                                st.MediaClimateRemainingPresses > 0;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var q = list[i];
+                    if (q == null) continue;
+                    bool banned = IsReporterBanned(st, q.ReporterName, q.Outlet);
+                    if (banned)
+                    {
+                        if (q.ReporterName.IndexOf("Milan", StringComparison.OrdinalIgnoreCase) >= 0)
+                            q.ReporterName = "Lucas · HLTV（替补记者）";
+                        else if (q.ReporterName.IndexOf("小K", StringComparison.OrdinalIgnoreCase) >= 0)
+                            q.ReporterName = "阿哲 · 完美电竞（替补记者）";
+                        else if (q.ReporterName.IndexOf("Duncan", StringComparison.OrdinalIgnoreCase) >= 0)
+                            q.ReporterName = "Sam · 外媒特派（替补记者）";
+                        else
+                            q.ReporterName = $"{q.Outlet} · 替补记者";
+                    }
+                    if (cautious && !string.IsNullOrEmpty(q.Question) && !q.Question.StartsWith("（"))
+                    {
+                        q.Question = "（措辞谨慎地）经理您好，冒昧请教一个问题：" + q.Question;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static string RecordMediaRelationFromDecision(AiConsequences cons, PressQuestionItem question)
+        {
+            if (cons == null || question == null) return "";
+            try
+            {
+                var st = LifeStateStore.Current;
+                if (st == null) return "";
+                bool changed = false;
+                string note = "";
+
+                if (cons.BanReporter)
+                {
+                    string repName = !string.IsNullOrWhiteSpace(cons.BannedReporterName)
+                        ? cons.BannedReporterName.Trim()
+                        : (question.ReporterName ?? question.Outlet ?? "记者").Trim();
+                    int dot = repName.IndexOf('·');
+                    string shortRep = dot > 0 ? repName.Substring(0, dot).Trim() : repName;
+                    string reason = !string.IsNullOrWhiteSpace(cons.BanReason) ? cons.BanReason.Trim() : "经理当场要求收证/禁入";
+
+                    st.BannedReporters ??= new List<BannedReporterRecord>();
+                    st.BannedReporters.RemoveAll(b => b != null && string.Equals(b.ReporterName, shortRep, StringComparison.OrdinalIgnoreCase));
+                    st.BannedReporters.Insert(0, new BannedReporterRecord
+                    {
+                        ReporterName = shortRep,
+                        Outlet = question.Outlet ?? "",
+                        BannedDate = LifeStateStore.GetGameDate().ToString("yyyy-MM-dd"),
+                        Reason = reason,
+                        RemainingPresses = 6
+                    });
+                    while (st.BannedReporters.Count > 10)
+                        st.BannedReporters.RemoveAt(st.BannedReporters.Count - 1);
+
+                    string climate = cons.MediaClimateShift is "cautious" or "hostile" ? cons.MediaClimateShift : "cautious";
+                    st.MediaClimate = climate;
+                    st.MediaClimateRemainingPresses = 4;
+                    changed = true;
+                    note = $"已触发媒体收证/禁入：{shortRep} 将暂时缺席后续发布会，新记者提问将更{(climate == "cautious" ? "斟酌谨慎" : "紧绷")}";
+                    LifeStateStore.AppendLog("媒体禁令", $"{shortRep}（{question.Outlet}）被禁止出席后续发布会：{reason}");
+                }
+                else if (cons.MediaClimateShift is "cautious" or "hostile")
+                {
+                    st.MediaClimate = cons.MediaClimateShift;
+                    st.MediaClimateRemainingPresses = 3;
+                    changed = true;
+                }
+
+                if (changed)
+                    LifeStateStore.Save();
+                return note;
+            }
+            catch { return ""; }
         }
 
         public static void NotifyTransferEvent(string summary)
@@ -535,7 +681,10 @@ namespace EM.MatchCenterAndLife
                 "\n请从历史交手、双方近期比赛、VRS排名、主力球员个人状态/士气/体能、以及近期发布会/董事会/直播/慈善/开箱/商业活动等场外事件中，至少引用两个具体事实来提问。";
             string transferCtx = GetPendingTransferContext();
             if (!string.IsNullOrEmpty(transferCtx))
-                scenario += "\n【近期转会/租借/合同事件（必须优先围绕这些真实事件提问，分析财务、阵容深度、球员信心和舆论影响）】\n" + transferCtx;
+                scenario += "\n【近期转会/租借/合同/青训变动事件（必须优先围绕这些真实事件提问，分析财务、阵容深度、青训培养、球员信心和舆论影响）】\n" + transferCtx;
+            string mediaCtx = AiEcosystemEngine.BuildMediaClimateContext();
+            if (!string.IsNullOrEmpty(mediaCtx))
+                scenario += "\n【媒体关系与记者禁令（必须严格遵守：更换被禁记者姓名，并按当前采访氛围调整提问分寸）】\n" + mediaCtx;
 
             const string systemPrompt =
                 "你是《Esports Manager 2026》的AI数据记者兼舆论评审。你必须基于用户提供的真实游戏数据，提出一条有具体数据支撑、有新闻张力、并且与当前赛前/赛后语境强相关的中文提问。" +
@@ -1240,6 +1389,9 @@ namespace EM.MatchCenterAndLife
                     }
 
                     string deltaSummary = AiEcosystemEngine.ApplyConsequences(decision, null, applyToWholeSquad: true);
+                    string mediaBanNote = RecordMediaRelationFromDecision(decision.Consequences, question);
+                    if (!string.IsNullOrEmpty(mediaBanNote))
+                        deltaSummary = string.IsNullOrEmpty(deltaSummary) ? mediaBanNote : $"{deltaSummary} · {mediaBanNote}";
 
                     var st = LifeStateStore.Current;
                     st.AnsweredPressQuestionKeys.Add(qKey);

@@ -325,3 +325,15 @@
     - **中国澳门（4 人）**：**hyper**（洪俊华，HLTV #18184，Macau Legend，AWPer，~9.8）、**riMZI**（李志达，Macau Legend，Rifler，~9.4）、**ad9N**（何文谦，Macau Legend，Rifler，~9.1）、**Ak1noame**（澳门首位 CS2 线下赛选手，Vulpini Gaming，2004-05-14，Rifler，~8.8，潜力 0.66）。
   - 头像透明通道（`CustomAssets\Players\`）：已生成 `custom_player_tw_marek.png`（512×512 RGBA 透明抠图，源自工坊 `Staffs\Marek.png`）与 `custom_player_tw_crazyface.png`（512×512 RGBA 羽化透明半身像，源自 eXTREMESLAND 2018 存档实拍）；其余选手均已开启 `PhotoKey = id`，放入对应 PNG 即自动生效。
 - **构建状态**：`EM.ClubAndTourneySuite.dll` `Release` 编译 `0` 警告 `0` 错误，已同步至 `Release` 包（检测到游戏运行中，待关闭游戏后同步至游戏目录）。
+
+
+## 2026-12-06（新增 AI 自动判定「媒体收证/记者禁入与谨慎氛围」真实后果 + 青训队/青年队上下调动监听与上下文）
+
+- **`EM.MatchCenterAndLife`（[LifeStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LifeStateStore.cs)、[AiEcosystemEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)、[PressConferenceModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/PressConferenceModule.cs)、[TransferEventWatcher.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TransferEventWatcher.cs)）**：
+  - **AI 自动判定记者禁令与采访氛围持久化**：
+    - `AiConsequences` 新增 `ban_reporter / banned_reporter_name / ban_reason / media_climate_shift`，由 AI 根据发布会对话自动判定经理是否明确要求收证/驱逐/拉黑记者（正常回怼不会误触发），并持久化至存档侧边 JSON（`BannedReporters` 持续 6 场发布会、`MediaClimate` `cautious / hostile` 持续 4 场并按场次自动衰减）。
+    - 后续发布会中，本地槽位会自动把被禁记者替换为同媒体替补记者（如 `Lucas · HLTV（替补记者）` / `阿哲 · 完美电竞（替补记者）` / `Sam · 外媒特派（替补记者）`），AI 数据记者上下文也会强制要求更换新记者名并按当前【谨慎斟酌】氛围更注意措辞分寸。
+  - **青训队（青年队）实况上下文与建队/提拔/下放事件监听**：
+    - 新增 `FindUserAcademyTeam()`（基于原版 `DataTeam.IsAcademy && OriginTeamId == myId`），在 `BuildLiveClubContextSnapshot` 中注入青训队现役名单或“暂未组建”状态。
+    - `TransferEventWatcher.PollSquadAndBudget()` 在保持零 GC 滚动哈希快检的前提下，精准识别**新建青训队**、**一线队下放青年队**（不再误记为“离队/转出”）与**青年队提拔上一线队**（不再误记为“引援/入队”），自动写入日志并推送给赛前/赛后发布会作为优先提问素材。
+- **构建与三方同步**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏插件目录及 `Release` 发布包，三方 SHA-256 一致（`901604A33EB38D26...`）。

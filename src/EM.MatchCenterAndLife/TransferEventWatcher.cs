@@ -20,6 +20,8 @@ namespace EM.MatchCenterAndLife
         private static CareerIdentity _lastPolledCareer;
         private static string _lastSquadSig = "";
         private static int _lastSquadQuickHash;
+        private static string _lastAcademyTeamId = "";
+        private static readonly HashSet<string> _lastAcademyIds = new(StringComparer.OrdinalIgnoreCase);
         private static int _lastBudget;
         private static int _lastScannedEmailCount = -1;
         private static IntPtr _lastNewestEmailPtr;
@@ -230,6 +232,23 @@ namespace EM.MatchCenterAndLife
                             quickHash = quickHash * 31 + StringComparer.OrdinalIgnoreCase.GetHashCode(pid);
                     }
                 }
+                var acadQuick = AiEcosystemEngine.FindUserAcademyTeam();
+                if (acadQuick != null)
+                {
+                    quickHash = quickHash * 31 + StringComparer.OrdinalIgnoreCase.GetHashCode(acadQuick.Id ?? "");
+                    var afs = acadQuick.FullSquad;
+                    if (afs != null)
+                    {
+                        int afc = afs.Count;
+                        quickHash = quickHash * 31 + afc;
+                        for (int i = 0; i < afc; i++)
+                        {
+                            string pid = afs.get_Item(i);
+                            if (!string.IsNullOrEmpty(pid))
+                                quickHash = quickHash * 31 + StringComparer.OrdinalIgnoreCase.GetHashCode(pid);
+                        }
+                    }
+                }
             }
             catch { }
 
@@ -241,6 +260,10 @@ namespace EM.MatchCenterAndLife
 
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var sig = new StringBuilder();
+            var acadTeam = AiEcosystemEngine.FindUserAcademyTeam();
+            string acadId = acadTeam?.Id ?? "";
+            string acadName = acadTeam?.Name ?? "青训队";
+            var curAcadIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 if (team.MainSquad != null)
@@ -249,6 +272,12 @@ namespace EM.MatchCenterAndLife
                 if (team.FullSquad != null)
                     for (int i = 0; i < team.FullSquad.Count; i++)
                         AddPlayerId(ids, sig, team.FullSquad.get_Item(i));
+                if (acadTeam?.FullSquad != null)
+                    for (int i = 0; i < acadTeam.FullSquad.Count; i++)
+                    {
+                        string apid = acadTeam.FullSquad.get_Item(i);
+                        if (!string.IsNullOrEmpty(apid)) curAcadIds.Add(apid);
+                    }
             }
             catch { }
 
@@ -260,8 +289,19 @@ namespace EM.MatchCenterAndLife
                 _lastPolledCareer = curCareer;
                 _lastSquadSig = signature;
                 _lastSquadQuickHash = quickHash;
+                _lastAcademyTeamId = acadId;
+                _lastAcademyIds.Clear();
+                foreach (var aid in curAcadIds) _lastAcademyIds.Add(aid);
                 _lastBudget = budget;
                 return;
+            }
+
+            string myClub = team.Name ?? "本队";
+            if (string.IsNullOrEmpty(_lastAcademyTeamId) && !string.IsNullOrEmpty(acadId))
+            {
+                string msg = $"【青训建队】俱乐部 {myClub} 正式组建青训队（青年队）{acadName}！";
+                PressConferenceModule.NotifyTransferEvent(msg);
+                RecordEvent("青训", msg);
             }
 
             var oldIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -280,25 +320,49 @@ namespace EM.MatchCenterAndLife
                 string budgetNote = delta > 0
                     ? $"当日俱乐部总预算净变动 +${delta:N0}"
                     : (delta < 0 ? $"当日俱乐部总预算净变动 -${Math.Abs(delta):N0}" : "当日总预算净变动 $0");
-                string myClub = team.Name ?? "本队";
                 for (int i = 0; i < added.Count; i++)
                 {
-                    string msg = $"【我方引援/入队】{PlayerName(added[i])} 加入本队 {myClub}（{budgetNote}；当前总预算 ${budget:N0}）";
-                    PressConferenceModule.NotifyTransferEvent(msg);
-                    RecordEvent("阵容", msg);
+                    string pid = added[i];
+                    if (_lastAcademyIds.Contains(pid))
+                    {
+                        string msg = $"【青训提拔】{PlayerName(pid)} 从青训队（青年队）{acadName} 提拔升入一线队 {myClub}！";
+                        PressConferenceModule.NotifyTransferEvent(msg);
+                        RecordEvent("青训", msg);
+                    }
+                    else
+                    {
+                        string msg = $"【我方引援/入队】{PlayerName(pid)} 加入本队 {myClub}（{budgetNote}；当前总预算 ${budget:N0}）";
+                        PressConferenceModule.NotifyTransferEvent(msg);
+                        RecordEvent("阵容", msg);
+                    }
                 }
                 for (int i = 0; i < removed.Count; i++)
                 {
-                    string dest = ResolvePlayerCurrentClubName(removed[i], team.Id);
-                    string destNote = string.IsNullOrEmpty(dest) ? "成为自由人" : $"转投 {dest}";
-                    string msg = $"【我方离队/转出】{PlayerName(removed[i])} 离开本队 {myClub}（{destNote}；{budgetNote}；当前总预算 ${budget:N0}）";
-                    PressConferenceModule.NotifyTransferEvent(msg);
-                    RecordEvent("阵容", msg);
+                    string pid = removed[i];
+                    bool movedToAcademy = !string.IsNullOrEmpty(acadId) &&
+                        (curAcadIds.Contains(pid) || string.Equals(DataPlayers.Get(pid)?.TeamId ?? "", acadId, StringComparison.OrdinalIgnoreCase));
+                    if (movedToAcademy)
+                    {
+                        string msg = $"【下放青训队】{PlayerName(pid)} 从一线队 {myClub} 下放至青训队（青年队）{acadName} 锻炼！";
+                        PressConferenceModule.NotifyTransferEvent(msg);
+                        RecordEvent("青训", msg);
+                    }
+                    else
+                    {
+                        string dest = ResolvePlayerCurrentClubName(pid, team.Id);
+                        string destNote = string.IsNullOrEmpty(dest) ? "成为自由人" : $"转投 {dest}";
+                        string msg = $"【我方离队/转出】{PlayerName(pid)} 离开本队 {myClub}（{destNote}；{budgetNote}；当前总预算 ${budget:N0}）";
+                        PressConferenceModule.NotifyTransferEvent(msg);
+                        RecordEvent("阵容", msg);
+                    }
                 }
             }
 
             _lastSquadSig = signature;
             _lastSquadQuickHash = quickHash;
+            _lastAcademyTeamId = acadId;
+            _lastAcademyIds.Clear();
+            foreach (var aid in curAcadIds) _lastAcademyIds.Add(aid);
             _lastBudget = budget;
         }
 
@@ -866,6 +930,9 @@ namespace EM.MatchCenterAndLife
             _pollTimer = 0f;
             _lastPolledCareer = default;
             _lastSquadSig = "";
+            _lastSquadQuickHash = 0;
+            _lastAcademyTeamId = "";
+            _lastAcademyIds.Clear();
             _lastBudget = 0;
             _seenEmailKeys.Clear();
             _seenEmailOrder.Clear();

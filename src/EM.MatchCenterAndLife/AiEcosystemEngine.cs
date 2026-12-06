@@ -31,6 +31,11 @@ namespace EM.MatchCenterAndLife
         public int BoardTrustDelta;
         public int ViewerDelta;
         public List<string> Tags = new();
+        // Press media-relation state transitions (judged automatically by AI from dialogue)
+        public bool BanReporter;
+        public string BannedReporterName = "";
+        public string BanReason = "";
+        public string MediaClimateShift = ""; // "", "cautious", "hostile", "normal"
     }
 
     internal sealed class AiNarrative
@@ -780,6 +785,67 @@ namespace EM.MatchCenterAndLife
             catch { return ""; }
         }
 
+        public static DataTeam FindUserAcademyTeam()
+        {
+            try
+            {
+                string myId = GlobalValues.TeamId ?? GlobalValues.DataTeam?.Id ?? "";
+                if (string.IsNullOrEmpty(myId)) return null;
+                var list = DataTeams.List?.TryCast<Il2CppSystem.Collections.Generic.List<DataTeam>>();
+                if (list == null) return null;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var t = list.get_Item(i);
+                    if (t != null && t.IsAcademy &&
+                        string.Equals(t.OriginTeamId, myId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return t;
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public static string BuildMediaClimateContext()
+        {
+            try
+            {
+                var st = LifeStateStore.Current;
+                if (st == null) return "";
+                bool hasBans = st.BannedReporters != null && st.BannedReporters.Count > 0;
+                bool hasClimate = !string.IsNullOrEmpty(st.MediaClimate) &&
+                                  !string.Equals(st.MediaClimate, "normal", StringComparison.OrdinalIgnoreCase) &&
+                                  st.MediaClimateRemainingPresses > 0;
+                if (!hasBans && !hasClimate) return "";
+
+                var sb = new StringBuilder();
+                if (hasBans)
+                {
+                    var parts = new List<string>();
+                    for (int i = 0; i < st.BannedReporters.Count; i++)
+                    {
+                        var b = st.BannedReporters[i];
+                        if (b == null || string.IsNullOrWhiteSpace(b.ReporterName)) continue;
+                        string r = string.IsNullOrWhiteSpace(b.Reason) ? "被经理拉黑/收证" : b.Reason;
+                        parts.Add($"{b.ReporterName}({b.Outlet}，{r}，尚余{b.RemainingPresses}场禁入)");
+                    }
+                    if (parts.Count > 0)
+                        sb.AppendLine("已被经理收证/禁入发布会的记者名单（绝对禁止再使用这些记者名出场，请换用新替补记者名）: " + string.Join("；", parts));
+                }
+
+                if (hasClimate)
+                {
+                    if (string.Equals(st.MediaClimate, "cautious", StringComparison.OrdinalIgnoreCase))
+                        sb.AppendLine($"当前媒体采访氛围: 【谨慎斟酌】（尚余{st.MediaClimateRemainingPresses}场）——因前任同行刚被经理收证/封杀，新派来的记者提问明显更注意分寸、措辞更委婉谨慎，会在保持专业的同时避免肆无忌惮越界挑衅。");
+                    else if (string.Equals(st.MediaClimate, "hostile", StringComparison.OrdinalIgnoreCase))
+                        sb.AppendLine($"当前媒体采访氛围: 【舆论紧绷】（尚余{st.MediaClimateRemainingPresses}场）——媒体对俱乐部此前的强硬态度仍有议论，提问更关注公关边界与管理层回应。");
+                }
+                return sb.ToString().Trim();
+            }
+            catch { return ""; }
+        }
+
         private static string GetTourneyTag(DataMatch m)
         {
             if (m == null) return "职业赛事";
@@ -841,6 +907,35 @@ namespace EM.MatchCenterAndLife
                     bool isStarter = starterSet.Count > 0 && starterSet.Contains(focusPlayer.Id ?? "");
                     sb.AppendLine("当前焦点选手（我方队员）: " + FormatPlayerFactLine(focusPlayer, starterSet.Count > 0 ? isStarter : (bool?)null));
                 }
+
+                var acadTeam = FindUserAcademyTeam();
+                if (acadTeam != null)
+                {
+                    var acadNicks = new List<string>();
+                    try
+                    {
+                        if (acadTeam.FullSquad != null)
+                        {
+                            for (int i = 0; i < acadTeam.FullSquad.Count; i++)
+                            {
+                                var ap = DataPlayers.Get(acadTeam.FullSquad.get_Item(i));
+                                if (ap != null && !string.IsNullOrWhiteSpace(ap.Nick))
+                                    acadNicks.Add($"{ap.Nick}({ap.Age}岁)");
+                            }
+                        }
+                    }
+                    catch { }
+                    string rosterStr = acadNicks.Count > 0 ? string.Join("、", acadNicks) : "暂无登记队员";
+                    sb.AppendLine($"我方青训队（青年队）: {acadTeam.Name}（共 {acadNicks.Count} 人：{rosterStr}；符合年龄的成年队选手可下放至青训队，青训队员也可提拔上一线队）");
+                }
+                else
+                {
+                    sb.AppendLine("我方青训队（青年队）: 暂未组建（游戏支持后续创建青训队并进行上下调动）");
+                }
+
+                string mediaCtx = BuildMediaClimateContext();
+                if (!string.IsNullOrEmpty(mediaCtx))
+                    sb.AppendLine(mediaCtx);
 
                 var (wins, losses, summary) = ProLifeEngine.SummarizeRecentOfficialForm();
                 sb.AppendLine($"我方近期正赛战绩: {wins}胜 {losses}负 ({summary})");
@@ -1035,7 +1130,7 @@ namespace EM.MatchCenterAndLife
                     break;
                 case AiRole.PressConference:
                     roleIntro = "你是《Esports Manager 2026》CS2 职业电竞圈的【资深媒体记者与舆论评审团】（融合 HLTV、完美电竞与社区毒舌媒体视角）。\n玩家作为战队经理刚刚在新闻发布会上回答了记者提问。你需要结合真实比赛与事件背景，判断这番回答会在粉丝、媒体、更衣室和俱乐部高层引发什么连锁后果，然后再以媒体报道+记者追问+社区热评的方式将其合理化。";
-                    bounds = "- pr_delta: -8 到 +10（金句/得体/霸气且有底气加 PR；甩锅/傲慢失言/打脸扣 PR，黑红也可配负士气）\n- budget_delta: -1500 到 +6000（赞助商曝光奖金或失言公关费）\n- morale_delta: -5 到 +5（公开力挺保护队员涨士气，公开批评甩锅掉士气）\n- form_delta: -3 到 +3（战前打鸡血或卸压对赛场手感的小幅影响）\n- board_trust_delta: -7 到 +7（职业发言赢高层好感，失态引发公关危机扣信任）\n- viewer_delta: -3000 到 +20000（话题讨论热度）\n- danmaku 填 4 条真实接地气的中文社区/弹幕观众评论";
+                    bounds = "- pr_delta: -8 到 +10（金句/得体/霸气且有底气加 PR；甩锅/傲慢失言/打脸扣 PR，黑红也可配负士气）\n- budget_delta: -1500 到 +6000（赞助商曝光奖金或失言公关费）\n- morale_delta: -5 到 +5（公开力挺保护队员涨士气，公开批评甩锅掉士气）\n- form_delta: -3 到 +3（战前打鸡血或卸压对赛场手感的小幅影响）\n- board_trust_delta: -7 到 +7（职业发言赢高层好感，失态引发公关危机扣信任）\n- viewer_delta: -3000 到 +20000（话题讨论热度）\n- ban_reporter: 布尔值（仅当经理明确要求收掉该记者媒体证、驱逐/拉黑/封杀该记者、禁止其再参加发布会时才设为 true；普通回怼或拒绝回答设为 false）\n- banned_reporter_name: 仅当 ban_reporter=true 时填写被封杀的提问记者名\n- ban_reason: 仅当 ban_reporter=true 时填写简短原因（如“当场要求收掉媒体证”）\n- media_climate_shift: 可选 \"cautious\"（经理强势收证/封杀导致后续同行记者提问更斟酌谨慎）、\"hostile\"（引发媒体抱团反击更尖锐）或 \"\"（无变化）\n- danmaku 填 4 条真实接地气的中文社区/弹幕观众评论";
                     break;
                 case AiRole.PlayerVoice:
                     roleIntro = "你是《Esports Manager 2026》中正在开直播或接受采访的【CS2 职业选手本人】。\n请先判断这次互动发言会带来怎样的直播效果（爆梗涨粉、暖心宠粉、或是口嗨引发小节奏），决定数值后果，再完全以该选手本人的接地气中文口吻写出 2-4 句自然回复与水友实时弹幕。";
@@ -1065,7 +1160,11 @@ namespace EM.MatchCenterAndLife
                    "    \"form_delta\": 0,\n" +
                    "    \"board_trust_delta\": 0,\n" +
                    "    \"viewer_delta\": 0,\n" +
-                   "    \"tags\": [\"标签1\", \"标签2\"]\n" +
+                   "    \"tags\": [\"标签1\", \"标签2\"],\n" +
+                   "    \"ban_reporter\": false,\n" +
+                   "    \"banned_reporter_name\": \"\",\n" +
+                   "    \"ban_reason\": \"\",\n" +
+                   "    \"media_climate_shift\": \"\"\n" +
                    "  },\n" +
                    "  \"narrative\": {\n" +
                    "    \"headline\": \"简短有力的标题（12-26字）\",\n" +
@@ -1560,6 +1659,10 @@ namespace EM.MatchCenterAndLife
                     result.Consequences.FormDelta = GetIntCI(consEl, "form_delta", 0);
                     result.Consequences.BoardTrustDelta = GetIntCI(consEl, "board_trust_delta", 0);
                     result.Consequences.ViewerDelta = GetIntCI(consEl, "viewer_delta", 0);
+                    result.Consequences.BanReporter = GetBoolCI(consEl, "ban_reporter", false);
+                    result.Consequences.BannedReporterName = StripUnsupportedSymbols(GetStringCI(consEl, "banned_reporter_name", ""));
+                    result.Consequences.BanReason = StripUnsupportedSymbols(GetStringCI(consEl, "ban_reason", ""));
+                    result.Consequences.MediaClimateShift = (GetStringCI(consEl, "media_climate_shift", "") ?? "").Trim().ToLowerInvariant();
 
                     if (TryGetPropCI(consEl, "tags", out var tagsEl) && tagsEl.ValueKind == JsonValueKind.Array)
                     {
@@ -1629,6 +1732,21 @@ namespace EM.MatchCenterAndLife
                 if (val.ValueKind == JsonValueKind.String)
                     return val.GetString() ?? fallback;
                 return val.ToString();
+            }
+            return fallback;
+        }
+
+        private static bool GetBoolCI(JsonElement obj, string name, bool fallback)
+        {
+            if (!TryGetPropCI(obj, name, out var val)) return fallback;
+            if (val.ValueKind == JsonValueKind.True) return true;
+            if (val.ValueKind == JsonValueKind.False) return false;
+            if (val.ValueKind == JsonValueKind.String)
+            {
+                string s = (val.GetString() ?? "").Trim();
+                if (bool.TryParse(s, out bool b)) return b;
+                if (s == "1" || s.Equals("yes", StringComparison.OrdinalIgnoreCase)) return true;
+                if (s == "0" || s.Equals("no", StringComparison.OrdinalIgnoreCase)) return false;
             }
             return fallback;
         }
