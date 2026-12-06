@@ -33,3 +33,8 @@ TEAM_RECOVERY.dm
 STATIC_CHECK_REPORT.md
 PROJECT.md
 DOCS_INDEX.md
+
+# Local development reports
+/BUG检查报告.md
+/EM2026_*检查汇总_*.md
+/STATIC_AUDIT_*.md

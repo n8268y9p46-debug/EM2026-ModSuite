@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using BepInEx.Logging;
-using EM.AiBridgeProbe;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Events;
@@ -229,7 +228,7 @@ namespace EM.ClubAndTourneySuite
                 try { p.Initialize(); } catch { }
                 DataPlayers.Add(p);
                 _log?.LogInfo($"[CustomPlayers] Injected Free Agent: Andrea Kimi Antonelli (Nick=Kimi, Country=Italy, Born=2006-08-25, Rating={p.Rating:F1}, Pot={p.Potential:F2}, HasContractObj={p.Contract != null}).");
-                ProbeStore.RecordEvent("custom_player", $"Injected free agent Kimi (Andrea Kimi Antonelli), Rating={p.Rating:F1}");
+                SafeSuiteBridge.RecordEvent("custom_player", $"Injected free agent Kimi (Andrea Kimi Antonelli), Rating={p.Rating:F1}");
             }
             catch (Exception ex)
             {

@@ -122,11 +122,28 @@ namespace EM.HullRealizationSupplement
                 return _cachedSnapshot;
             }
 
-            var snap = BuildRegionalSnapshot(overrideDate: today);
+            string openMajorId = FindOpenMajorRegistrationId();
+            var snap = BuildRegionalSnapshot(overrideDate: today, tournamentIdForDeclines: openMajorId, requireAutoFillEligible: true);
             _cachedSnapshot = snap;
             _cachedSnapshotDate = today;
             _cachedSnapshotVersion = _standingsVersion;
             return snap;
+        }
+
+        private static string FindOpenMajorRegistrationId()
+        {
+            try
+            {
+                var list = Il2CppListHelper.ToManaged(DataTournaments.ActiveTournaments);
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var t = list[i];
+                    if (t != null && t.Tier == TournamentType.Major && t.State == TournamentState.Registration && !string.IsNullOrEmpty(t.Id))
+                        return t.Id;
+                }
+            }
+            catch { }
+            return null;
         }
 
         private static readonly HashSet<string> NordicCountries = new(StringComparer.OrdinalIgnoreCase)
@@ -417,12 +434,14 @@ namespace EM.HullRealizationSupplement
             if (ContainsAny(name, "Asia", "XSE", "MESA", "Nomadic", "Melbourne", "GangKui", "Shanghai", "Beijing", "China", "Pacific", "Oceania", "ECL Asia", "APAC", "Zhi-Tech"))
                 return new TournamentTorProfile(false, false, banTop12, TorScope.Asia, "亚洲 VRS 区域赛");
 
-            // Americas Regional Tier 2+ events
-            if (ContainsAny(name, "FERJEE", "FiReLEAGUE", "iBUYPOWER", "Aorus", "Americas", "NA ", "South America", "LatAm", "Copa", "Brasil", "Brazil", "CBCS", "Fragadelphia", "Mythic"))
+            // Americas Regional Tier 2+ events (use word-bounded NA check so "Arena" is never misclassified as North America!)
+            if (ContainsAny(name, "FERJEE", "FiReLEAGUE", "iBUYPOWER", "Aorus", "Americas", "North America", "South America", "LatAm", "Copa", "Brasil", "Brazil", "CBCS", "Fragadelphia", "Mythic") ||
+                ContainsWordToken(name, "NA"))
                 return new TournamentTorProfile(false, false, banTop12, TorScope.Americas, "美洲 VRS 区域赛");
 
             // Europe Regional Tier 2+ events
-            if (ContainsAny(name, "Prague", "Parken", "Roman Imperium", "DraculaN", "Europe", "EU ", "Balkan", "Iberia", "DACH", "Polska", "Polish", "French", "UKIC", "ESL Meisterschaft"))
+            if (ContainsAny(name, "Prague", "Parken", "Roman Imperium", "DraculaN", "Europe", "Balkan", "Iberia", "DACH", "Polska", "Polish", "French", "UKIC", "ESL Meisterschaft") ||
+                ContainsWordToken(name, "EU"))
                 return new TournamentTorProfile(false, false, banTop12, TorScope.Europe, "欧洲 VRS 区域赛");
 
             // Regional LAN fallback for T3/T4 localized LANs.
@@ -495,6 +514,72 @@ namespace EM.HullRealizationSupplement
             return false;
         }
 
+        private static bool ContainsWordToken(string haystack, string word)
+        {
+            if (string.IsNullOrEmpty(haystack) || string.IsNullOrEmpty(word)) return false;
+            int idx = 0;
+            while ((idx = haystack.IndexOf(word, idx, StringComparison.OrdinalIgnoreCase)) >= 0)
+            {
+                bool leftOk = idx == 0 || !char.IsLetterOrDigit(haystack[idx - 1]);
+                int end = idx + word.Length;
+                bool rightOk = end >= haystack.Length || !char.IsLetterOrDigit(haystack[end]);
+                if (leftOk && rightOk) return true;
+                idx = end;
+            }
+            return false;
+        }
+
+        private static bool CannotFieldFiveSafe(DataTeam team)
+        {
+            if (team == null || team.IsDisbanded) return true;
+            try { return MatchesEngine.CannotFieldFive(team); }
+            catch
+            {
+                return team.MainSquad == null || team.MainSquad.Count < 5;
+            }
+        }
+
+        private static bool HasSameOrgParticipant(DataTournament tournament, DataTeam candidate)
+        {
+            if (tournament?.Participants == null || candidate == null) return false;
+            string myOrg = GetOrgKeySafe(candidate);
+            if (string.IsNullOrEmpty(myOrg)) return false;
+            foreach (var kv in tournament.Participants)
+            {
+                if (string.IsNullOrEmpty(kv.Key) || string.Equals(kv.Key, candidate.Id, StringComparison.Ordinal)) continue;
+                var existing = DataTeams.Get(kv.Key);
+                if (existing == null) continue;
+                string org = GetOrgKeySafe(existing);
+                if (!string.IsNullOrEmpty(org) && string.Equals(org, myOrg, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool HasScheduleOverlapForTeam(DataTournament tournament, DataTeam team)
+        {
+            if (tournament == null || team == null || string.IsNullOrEmpty(team.Id)) return false;
+            try
+            {
+                var teamTours = new Il2CppSystem.Collections.Generic.List<DataTournament>();
+                var activeList = Il2CppListHelper.ToManaged(DataTournaments.ActiveTournaments);
+                for (int i = 0; i < activeList.Count; i++)
+                {
+                    var t = activeList[i];
+                    if (t == null || string.Equals(t.Id, tournament.Id, StringComparison.Ordinal)) continue;
+                    if (t.State == TournamentState.Finished) continue;
+                    if (t.Participants != null && t.Participants.ContainsKey(team.Id))
+                        teamTours.Add(t);
+                }
+                if (teamTours.Count == 0) return false;
+                return TournamentYearScheduler.HasTournamentOverlap(tournament.DateStart, tournament.DateEnd, teamTours.Cast<Il2CppSystem.Collections.Generic.IReadOnlyList<DataTournament>>());
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static string GetOrgKeySafe(DataTeam team)
         {
             if (team == null) return string.Empty;
@@ -525,9 +610,11 @@ namespace EM.HullRealizationSupplement
                 MajorStartRegions.Clear();
                 InvalidateRegionalSnapshotCache();
                 SponsorRetainerModule.ResetSessionPayoutStamp();
+                DateTime managedToday = Il2CppListHelper.ToManagedDate(today);
                 CareerVrsStateStore.ReloadForCurrentCareer();
+                CareerVrsStateStore.ReconcileWithLiveWorld(managedToday);
                 var list = Il2CppListHelper.ToManaged(teams);
-                CareerVrsStateStore.ObserveStandingsSnapshot(list, Il2CppListHelper.ToManagedDate(today));
+                CareerVrsStateStore.ObserveStandingsSnapshot(list, managedToday);
             }
             catch { }
         }
@@ -540,9 +627,11 @@ namespace EM.HullRealizationSupplement
                 MajorStartRegions.Clear();
                 InvalidateRegionalSnapshotCache();
                 SponsorRetainerModule.ResetSessionPayoutStamp();
+                DateTime managedToday = Il2CppListHelper.ToManagedDate(today);
                 CareerVrsStateStore.ReloadForCurrentCareer();
+                CareerVrsStateStore.ReconcileWithLiveWorld(managedToday);
                 var list = Il2CppListHelper.ToManaged(teams);
-                CareerVrsStateStore.ObserveStandingsSnapshot(list, Il2CppListHelper.ToManagedDate(today));
+                CareerVrsStateStore.ObserveStandingsSnapshot(list, managedToday);
             }
             catch { }
         }
@@ -564,7 +653,8 @@ namespace EM.HullRealizationSupplement
             {
                 if (tournament == null) return;
                 var target = team ?? GlobalValues.DataTeam;
-                if (target == null || target.IsDisbanded || string.IsNullOrEmpty(target.Id))
+                if (target == null || target.IsDisbanded || string.IsNullOrEmpty(target.Id) ||
+                    CannotFieldFiveSafe(target) || HasSameOrgParticipant(tournament, target))
                 {
                     __result = false;
                     return;
@@ -697,7 +787,31 @@ namespace EM.HullRealizationSupplement
 
         private static void OnCanParticipatePostfix(DataTournament tournament, DataTeam team, ref bool __result)
         {
-            OnIsTeamInviteEligiblePostfix(tournament, team, ref __result);
+            try
+            {
+                if (tournament == null) return;
+                var target = team ?? GlobalValues.DataTeam;
+                if (target == null || target.IsDisbanded || string.IsNullOrEmpty(target.Id))
+                {
+                    __result = false;
+                    return;
+                }
+                if (tournament.State != TournamentState.Registration ||
+                    (tournament.Participants != null && tournament.Participants.ContainsKey(target.Id)) ||
+                    (tournament.ParticipantCountTarget > 0 && tournament.Participants != null && tournament.Participants.Count >= tournament.ParticipantCountTarget) ||
+                    CannotFieldFiveSafe(target) ||
+                    HasSameOrgParticipant(tournament, target) ||
+                    HasScheduleOverlapForTeam(tournament, target))
+                {
+                    __result = false;
+                    return;
+                }
+                OnIsTeamInviteEligiblePostfix(tournament, target, ref __result);
+            }
+            catch (Exception ex)
+            {
+                _log?.LogWarning($"[HullRealization] CanParticipate postfix error: {ex.Message}");
+            }
         }
 
         private static bool OnTryRegisterPlayerPrefix(DataTournament tournament, DataTeam team, ref TournamentRegistration __result)
@@ -780,7 +894,9 @@ namespace EM.HullRealizationSupplement
             var plan = ComputeMajorAllocation(snap, quota, major.Id, requireAutoFillEligible: true, preReg, availIds);
 
             ActiveMajorPlans[major.Id] = plan;
-            MajorStartRegions[major.Id] = new Dictionary<string, VrsRegion>(plan.RegionByTeamId, StringComparer.Ordinal);
+            var startMap = new Dictionary<string, VrsRegion>(plan.RegionByTeamId, StringComparer.Ordinal);
+            MajorStartRegions[major.Id] = startMap;
+            CareerVrsStateStore.SetMajorStartRegions(major.Id, startMap);
 
             int added = 0;
             foreach (var team in plan.AllTeams())
@@ -962,9 +1078,12 @@ namespace EM.HullRealizationSupplement
                     byRegion[r].Add(rec);
                 }
 
-                // Persist starting regional attribution for DataTournament.Finish quota calculation!
+                // Persist starting regional attribution for DataTournament.Finish quota calculation across mid-Major save/reload!
                 if (!string.IsNullOrEmpty(__instance.Id))
+                {
                     MajorStartRegions[__instance.Id] = regionMap;
+                    CareerVrsStateStore.SetMajorStartRegions(__instance.Id, regionMap);
+                }
 
                 var s3Records = new List<TeamTournamentRecord>(8);
                 var s2Records = new List<TeamTournamentRecord>(8);
@@ -1067,7 +1186,8 @@ namespace EM.HullRealizationSupplement
                 if (__instance == null || __instance.Tier != TournamentType.Major) return;
                 if (!SupplementConfig.EnableRegionalMajorQuotas.Value) return;
 
-                MajorStartRegions.TryGetValue(__instance.Id ?? "", out var startRegions);
+                if (!MajorStartRegions.TryGetValue(__instance.Id ?? "", out var startRegions) || startRegions == null)
+                    CareerVrsStateStore.TryGetMajorStartRegions(__instance.Id ?? "", out startRegions);
 
                 VrsRegion ResolveRegion(string teamId)
                 {
@@ -1158,6 +1278,8 @@ namespace EM.HullRealizationSupplement
                 {
                     ActiveMajorPlans.Remove(__instance.Id);
                     MajorStartRegions.Remove(__instance.Id);
+                    CareerVrsStateStore.RemoveMajorStartRegions(__instance.Id);
+                    CareerVrsStateStore.SaveIfDirty();
                 }
             }
             catch (Exception ex)

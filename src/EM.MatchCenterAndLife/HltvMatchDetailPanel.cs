@@ -99,9 +99,10 @@ namespace EM.MatchCenterAndLife
             if (_rootGo != null)
                 UnityEngine.Object.Destroy(_rootGo);
 
-            var main = UiTheme.CreatePanel("HullHltvMatchDetailRoot", host, UiTheme.BgCanvas,
-                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
-            UiTheme.AddBorderOutline(main.gameObject, UiTheme.BorderSubtle, 1.2f);
+            bool globalOverhaul = MatchCenterConfig.EnableGlobalUiOverhaul.Value;
+            var main = UiTheme.CreatePanel("HullHltvMatchDetailRoot", host,
+                globalOverhaul ? new Color(0f, 0f, 0f, 0f) : UiTheme.BgCanvas,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: !globalOverhaul);
             main.raycastTarget = true;
 
             _rootGo = main.gameObject;
@@ -140,7 +141,7 @@ namespace EM.MatchCenterAndLife
         private void BuildTopBanner(DataMatch match, DataTeam t1, DataTeam t2, DataTournament tourney)
         {
             var banner = UiTheme.CreatePanel("TopBanner", _bodyRoot, UiTheme.BgPanel,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(20, -138), new Vector2(-20, -16), rounded: true);
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -126), new Vector2(-14, -10), rounded: true);
             UiTheme.AddBorderOutline(banner.gameObject, UiTheme.BorderSubtle, 1f);
 
             string t1Name = t1?.Name ?? (string.IsNullOrEmpty(match.Team1Id) ? "待定 (TBD)" : match.Team1Id);
@@ -246,16 +247,16 @@ namespace EM.MatchCenterAndLife
         private void BuildPostMatchMiddle(DataMatch match, DataTeam t1, DataTeam t2)
         {
             var mid = UiTheme.CreateRect("MiddleRow", _bodyRoot,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(20, -504), new Vector2(-20, -150));
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -472), new Vector2(-14, -138));
 
-            // Column 1: Map Cards (0..31%)
+            // Column 1: Map Cards (0..28%)
             var mapsWrap = UiTheme.CreateRect("MapsColumn", mid.transform,
-                new Vector2(0, 0), new Vector2(0.31f, 1), Vector2.zero, new Vector2(-8, 0));
+                new Vector2(0, 0), new Vector2(0.28f, 1), Vector2.zero, new Vector2(-6, 0));
             UiTheme.CreateVerticalScroll("MapsScroll", mapsWrap.transform,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, out var mapContent, spacing: 8f, pad: 0);
 
             var vetoSteps = match.Veto?.Steps != null ? UiTheme.ToList(match.Veto.Steps) : new List<MatchVetoStep>();
-            float cardH = _currentMaps.Count <= 3 ? 112f : 96f;
+            float cardH = _currentMaps.Count <= 3 ? 106f : 64f;
 
             for (int i = 0; i < _currentMaps.Count; i++)
             {
@@ -265,17 +266,17 @@ namespace EM.MatchCenterAndLife
             }
             UiTheme.ForceRebuildLayout(mapContent);
 
-            // Column 2: Map Veto Timeline (31%..58%)
+            // Column 2: Map Veto Timeline (28%..51%)
             var vetoPanel = UiTheme.CreatePanel("VetoPanel", mid.transform, UiTheme.BgPanel,
-                new Vector2(0.31f, 0), new Vector2(0.58f, 1), new Vector2(6, 0), new Vector2(-6, 0), rounded: true);
+                new Vector2(0.28f, 0), new Vector2(0.51f, 1), new Vector2(6, 0), new Vector2(-6, 0), rounded: true);
             UiTheme.AddBorderOutline(vetoPanel.gameObject, UiTheme.BorderSubtle, 1f);
 
-            UiTheme.CreateText("VetoTitle", vetoPanel.transform, "地图禁选", 16f, UiTheme.TextPrimary,
+            UiTheme.CreateText("VetoTitle", vetoPanel.transform, "地图禁选", 15.5f, UiTheme.TextPrimary,
                 TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(16, -40), new Vector2(-16, -8));
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(16, -38), new Vector2(-16, -8));
 
             UiTheme.CreateVerticalScroll("VetoScroll", vetoPanel.transform,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(8, 10), new Vector2(-8, -42), out var vetoContent, spacing: 6f, pad: 4);
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(8, 10), new Vector2(-8, -40), out var vetoContent, spacing: 5f, pad: 4);
 
             if (vetoSteps.Count > 0)
             {
@@ -294,16 +295,16 @@ namespace EM.MatchCenterAndLife
             {
                 var viewersRow = UiTheme.CreatePanel("ViewersInfo", vetoContent, UiTheme.BgInset,
                     Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
-                UiTheme.SetRowHeight(viewersRow.gameObject, 36f);
+                UiTheme.SetRowHeight(viewersRow.gameObject, 34f);
                 UiTheme.CreateText("ViewersTxt", viewersRow.transform,
                     $"峰值观众: {match.ViewersPeak:N0}   ·   累计观看: {match.ViewersTotal:N0}",
                     12.5f, UiTheme.TextSecondary, TextAlignmentOptions.Center);
             }
             UiTheme.ForceRebuildLayout(vetoContent);
 
-            // Column 3: Match MVP Card (58%..100%)
+            // Column 3: Match MVP Card (51%..100%)
             var mvpPanel = UiTheme.CreatePanel("MvpPanel", mid.transform, UiTheme.BgPanel,
-                new Vector2(0.58f, 0), new Vector2(1f, 1), new Vector2(8, 0), Vector2.zero, rounded: true);
+                new Vector2(0.51f, 0), new Vector2(1f, 1), new Vector2(6, 0), Vector2.zero, rounded: true);
             UiTheme.AddBorderOutline(mvpPanel.gameObject, UiTheme.BorderSubtle, 1f);
 
             BuildMvpCard(mvpPanel.transform, match, t1, t2);
@@ -330,7 +331,7 @@ namespace EM.MatchCenterAndLife
 
             var btn = card.gameObject.AddComponent<Button>();
             btn.targetGraphic = card;
-            btn.onClick.AddListener((UnityEngine.Events.UnityAction)onClick);
+            UiTheme.BindButtonClick(btn, onClick, $"MapCard_{rec.Map}");
 
             string mapTitle = UiTheme.FormatMapName(rec.Map);
             UiTheme.CreateText("MapName", card.transform, mapTitle, 14.5f, UiTheme.TextPrimary,
@@ -456,7 +457,7 @@ namespace EM.MatchCenterAndLife
 
             var portraitBtn = portraitBox.gameObject.AddComponent<Button>();
             portraitBtn.transition = Selectable.Transition.None;
-            portraitBtn.onClick.AddListener((UnityEngine.Events.UnityAction)(() => OpenPlayerPage(mvp.PlayerId)));
+            UiTheme.BindButtonClick(portraitBtn, () => OpenPlayerPage(mvp.PlayerId), "MvpPortrait");
 
             // Identity Block
             var nickBtn = UiTheme.CreateButton("MvpNickBtn", parent, mvp.Nick, 30f, Color.clear, UiTheme.TextPrimary,
@@ -520,7 +521,7 @@ namespace EM.MatchCenterAndLife
         private void BuildPostMatchScoreboard(DataMatch match, DataTeam t1, DataTeam t2)
         {
             var panel = UiTheme.CreatePanel("ScoreboardPanel", _bodyRoot, UiTheme.BgPanel,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(20, 16), new Vector2(-20, -516), rounded: true);
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 12), new Vector2(-14, -484), rounded: true);
             UiTheme.AddBorderOutline(panel.gameObject, UiTheme.BorderSubtle, 1f);
 
             // Header bar + Map filter tabs
@@ -619,7 +620,7 @@ namespace EM.MatchCenterAndLife
         {
             var row = UiTheme.CreatePanel("Player_" + r.PlayerId, parent, UiTheme.BgCard,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
-            UiTheme.SetRowHeight(row.gameObject, 46f);
+            UiTheme.SetRowHeight(row.gameObject, 42f);
 
             UiTheme.CreateGameImage("Flag", row.transform, r.Country, ImageLoaderType.FLAG,
                 new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10, -8), new Vector2(34, 8));
@@ -1072,9 +1073,21 @@ namespace EM.MatchCenterAndLife
             try { return TeamStatsDatabase.Get(teamId); } catch { return null; }
         }
 
+        private static void EnsureVanillaWindowVisibleFallback()
+        {
+            try
+            {
+                var mw = MainWindows.Instance;
+                var cur = mw != null ? mw._currentWindow : null;
+                if (cur == null || !cur.gameObject.activeSelf || !cur.IsShown)
+                    NativeShellIntegration.RestorePreviousVanillaWindow();
+            }
+            catch { }
+        }
+
         private void OpenPlayerPage(string playerId)
         {
-            if (string.IsNullOrEmpty(playerId)) return;
+            if (string.IsNullOrEmpty(playerId) || SafeGetPlayer(playerId) == null) return;
             NativeShellIntegration.HideCustomPagesOnly();
             try
             {
@@ -1082,30 +1095,31 @@ namespace EM.MatchCenterAndLife
                     MainWindows.Instance.ClickPlayer(playerId);
             }
             catch { }
+            EnsureVanillaWindowVisibleFallback();
         }
 
         private void OpenTeamPage(string teamId)
         {
-            if (string.IsNullOrEmpty(teamId)) return;
+            if (string.IsNullOrEmpty(teamId) || SafeGetTeam(teamId) == null) return;
+            string link = null;
+            try { link = LinkFormatter.GetTeamLinkId(teamId); } catch { }
+            if (string.IsNullOrEmpty(link)) return;
             NativeShellIntegration.HideCustomPagesOnly();
-            try
-            {
-                string link = LinkFormatter.GetTeamLinkId(teamId);
-                if (!string.IsNullOrEmpty(link)) LinkHelper.HandleLink(link);
-            }
+            try { LinkHelper.HandleLink(link); }
             catch { }
+            EnsureVanillaWindowVisibleFallback();
         }
 
         private void OpenTournamentPage(string tourneyId)
         {
-            if (string.IsNullOrEmpty(tourneyId)) return;
+            if (string.IsNullOrEmpty(tourneyId) || SafeGetTournament(tourneyId) == null) return;
+            string link = null;
+            try { link = LinkFormatter.GetTournamentLinkId(tourneyId); } catch { }
+            if (string.IsNullOrEmpty(link)) return;
             NativeShellIntegration.HideCustomPagesOnly();
-            try
-            {
-                string link = LinkFormatter.GetTournamentLinkId(tourneyId);
-                if (!string.IsNullOrEmpty(link)) LinkHelper.HandleLink(link);
-            }
+            try { LinkHelper.HandleLink(link); }
             catch { }
+            EnsureVanillaWindowVisibleFallback();
         }
     }
 }

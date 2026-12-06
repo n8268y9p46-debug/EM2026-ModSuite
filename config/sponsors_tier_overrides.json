@@ -12,6 +12,7 @@
   "Riot Games": "S",
   "Dell": "S",
   "Lenovo": "S",
+  "Lenovo Legion": "S",
   "Qualcomm": "S",
   "Emirates": "S",
   "Qatar Airways": "S",
@@ -109,5 +110,6 @@
   "Acer Predator": "B",
   "Peugeot": "B",
   "Klarna": "B",
-  "Xerox": "C"
+  "Xerox": "C",
+  "X": "B"
 }

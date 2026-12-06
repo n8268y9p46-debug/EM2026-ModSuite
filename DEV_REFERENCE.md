@@ -745,3 +745,177 @@ F9 → 4. 动态赛事 / 奖杯 / 抠图 → 基础开关页新增全宽开关�
 - **构建与安全校验**：
   - 全部 12 个 Harmony Hook 通过 `audit_harmony_safety --check` 审计（`0` 风险、`0` 缺失）。
   - Release 启用分析器编译通过（`0` 警告、`0` 错误），同步部署至 `Release\Hull Match Center & Life\BepInEx\plugins\Hull Match Center & Life\HullMatchCenterAndLife.dll` 及游戏插件目录，SHA-256 一致（`873CDE8F3E965073FC758B83F119F734E6257B69C9CC3B3351BA59069245BC76`，`163,840 bytes`）。
+
+### 补充修复（2026-12-03 — 修复侧栏拥挤、主页假邀请堆叠与开播按钮无响应）
+
+- **全量按钮点击改用 `Button.Press` 稳定路由**（新增 `src/EM.MatchCenterAndLife/UiClickRouter.cs`）：
+  - Hook `UnityEngine.UI.Button.Press`（`RVA=0x4950FE0`, `144B`, `[OK]`）按 `Pointer + InstanceID` 分发全部插件按钮点击，并关闭克隆按钮的持久化 Inspector 监听器，彻底解决 IL2CPP 下「立即开播」与侧栏「CSTV」点击无响应问题。
+- **修复左侧导航栏「术语库 / 设置」拥挤重叠**（`NativeShellIntegration.cs`）：
+  - 在 `LeftMenu` 中自动压缩 `"------spacer"` 分组空隙至 `10px`，释放约 `80px` 纵向空间，使 `CSTV`、`术语库` 与 `设置` 间距舒展无碰撞；并为 `CSTV` 替换独立绘制的 64×64 电视转播图标及独立高亮层（不再与「统计」共用饼图）。
+- **修复主页训练赛邀请区堆叠与 `#2 Navi are calling` 假占位卡片**：
+  - 在 `EnsureHomeLiveStreamButton` 中过滤未初始化的占位 `HomeSkrimInvite`（`!_isSkirmishAvailableToday || _opponent == null`），隐藏 `noSkrims`，将整张直播卡片改为单按钮无嵌套监听并动态同步 `skrimsHolder` 高度（`LayoutElement` + `sizeDelta` + 向上重建父布局），杜绝覆盖下方「» 组织」。
+- **精准对接原生内容区视口与界面比例**：
+  - 将 `HullNativeViewportHost` 直接挂载至 `"Canvas/MainWindows/Windows"`（去除重复的左侧/顶部偏移），同步优化 `HltvMatchDetailPanel.cs`（116px 顶栏 / 334px 中三栏 / 42px 数据行）与 `ProLifeHubPanel.cs`（Tab 0 新增表头栏与 56px 紧凑赛程行）。
+- **校验与部署**：全部 13 个 Harmony Hook 通过 `audit_harmony_safety --check`（0 风险），Release 编译 0 警告 0 错误，三方 SHA-256 一致（`F` 待下文确认，实际以本次构建为准）。
+  - 本次部署校验 SHA-256：`1A31E272CEA598DAD9A78165C508D5B3B6F893BDC9C204996F82E65A8E3C48F0`（`165,888 bytes`，源码产物 / 独立发布包 / 游戏目录三方一致）。
+
+
+### 2026-12-03 — `EM.MatchCenterAndLife` v2.0.0：全游戏深蓝紫现代电竞 UI 风格重构（全局背景 + 分组左侧栏 + 顶栏 + 原生页换肤）
+
+- **全局深蓝紫主题与无带状渐变背景**（[GlobalUiOverhaulModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/GlobalUiOverhaulModule.cs)、[UiThemeFactory.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/UiThemeFactory.cs)、[MatchCenterConfig.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/MatchCenterConfig.cs)）：
+  - 隐藏原版灰绿 3D 雾效/绿光背景（`3dBg`）与屏幕四角暗边（`upShadow` / `downShadow` / `leftShadow` / `rightShadow`），统一相机清屏色为深宝蓝紫（`#10124A`），并在 `Canvas/MainWindows` 底层挂载 `480×270` 抖动斜向渐变 + 双柔光深蓝紫全屏背景（`HullPageBackdrop`）。
+  - 新增 SDF 抗锯齿圆角 9-slice 卡片/细边框精灵、左右半胶囊按钮贴图、`<` `>` 抗锯齿箭头及侧栏高亮流光渐变。
+  - 实现增量式原生页面与弹窗换肤引擎（`ReskinActiveWindowsAndPopups`），自动将原版灰绿/暗灰卡片、输入框、按钮、弹窗与绿色操作键重映射至深蓝紫 + 主题强调色体系，同时严格保护队标、选手头像、国旗、地图缩略图、奖杯及语义状态指示器。
+- **现代分组左侧栏与顶栏重构**（[ModernSidebarAndTopBarModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ModernSidebarAndTopBarModule.cs)）：
+  - 通过 `CanvasGroup` 无损隐藏原版 `LeftMenu`（保留未读数/锁状态/本地化文案实时读取），构建 `220px` 深蓝紫分组侧栏：顶部俱乐部徽章与经理卡片、`生涯 / 战队与备战 / 招募 / 赛事（含 CSTV）/ 俱乐部管理` 五大分组、实时未读红标、强调色流光选中态，以及底部固定 `术语库` / `设置`（彻底消除拥挤堆叠）。
+  - 隐藏原版灰色顶栏条与重复 `logoOrg`，重绘 `<` `>` 导航按钮与 `{CLUB} · {分组}` 面包屑眉标，关闭原版绿色 `continueBtLightPosition` 发光，将 `继续 / 进行比赛` 与 `»` 重制为贴合主题强调色的无缝拼接圆角胶囊按钮。
+- **点击与悬停路由升级 + 零风险审计部署**（[UiClickRouter.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/UiClickRouter.cs)、[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)、[MatchCenterPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/MatchCenterPlugin.cs)）：
+  - 新增 `Selectable.OnPointerEnter` / `OnPointerExit` 安全悬停路由与主线程队列派发（`Pump()`），`15/15` Harmony Hook 均通过 `audit_harmony_safety --check`（`0 RISK / 0 Missing`）。
+  - Release 分析器编译 `0` 警告 `0` 错误，已同步部署至 `Release` 与游戏目录（`200,192 bytes`，SHA-256 `4404EC833D56852532A105A279FB489BBAF027F0BB3FE3C33CBE438162AE6162`）。
+
+
+### 2026-12-03 — `EM.MatchCenterAndLife` v2.1.0：修复左上角徽章/箭头、消除切页卡顿、修复邀请区堆叠 + 上线开播三选一（CS2 转盘开箱 / 杂谈+AI接口 / 真进比赛天梯）
+
+- **4 项交互与性能根治修复**：
+  - **左上角俱乐部徽章与 `< >` 箭头修复**（[ModernSidebarAndTopBarModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ModernSidebarAndTopBarModule.cs)）：直接镜像 `TopMenuLogoAndName._imageLoader._logo.sprite` 显示俱乐部徽章（含自建俱乐部）；点击左上角徽章卡改为调用 `SquadWindow.OnMoreInfo()` 跳转组织详情页；对 `Arrows/Left`/`Right` 的 `HullArrowBg` 施加反向旋转抵消原版 ±90° 偏转，恢复水平 `<` `>` 方向。
+  - **彻底消除切页卡顿**（[GlobalUiOverhaulModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/GlobalUiOverhaulModule.cs)、[ModernSidebarAndTopBarModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ModernSidebarAndTopBarModule.cs)）：移除 `Tick()` 中全部 `GameObject.Find` / `Transform.Find` / `GetComponent` 调用，改为构建期一次性缓存引用；全局换肤改为按窗口 `(InstanceID, childCount)` 首次一次性缓存且不再清空缓存，切页开销降至近零。
+  - **修复首页 `» 邀请` 堆叠与「立即开播」被遮挡**（[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)）：为每个有效原版 `HomeSkrimInvite` 显式补齐 `LayoutElement(68px)` 并在无 `VerticalLayoutGroup` 时手动错开 Y 坐标，确保常驻「立即开播」卡与真实训练赛邀请零重叠、100% 可点击。
+- **开播三选一直播中心**（[ProLifeHubPanel.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.cs)、[Cs2CaseSimulatorModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/Cs2CaseSimulatorModule.cs)、[LiveTalkShowModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LiveTalkShowModule.cs)、[LadderPugMatchModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LadderPugMatchModule.cs)）：
+  - **🎁 CS2 直播开箱（内置横滚转盘模拟器）**：6 款经典武器箱（千瓦/狂牙/梦魇/命悬一线/变革/古堡龙狙）、真实 CS2 掉率/5 档磨损/10% StatTrak™、程序化 `160×104` 武器/刀/手套贴图、52 格缓动减速转盘、单抽/五连抽/跳过动画与弹幕联动。
+  - **💬 直播杂谈（自动模拟 + 预留 AI API 自由对话）**：支持 6 大话题一键多轮自动模拟；预留 OpenAI 兼容 `/chat/completions` 接口（支持 OpenAI / DeepSeek / 本地 Ollama 等，后台异步请求零卡顿、绝不自动偷跑，仅手动发送时调用），内含游戏内配置抽屉与自由对话输入框。
+  - **🎮 直播打天梯（真实进入游戏 BO1 比赛）**：动态生成 5 名 1–2★ 高分路人临时假人（Rating ~42–54），支持 **CS2 Premier 25,000+**（`Team <队长>` + 红/金分段徽章）与 **FACEIT Level 10**（`team_<队长>` + 10 级橙环徽章），通过 `ImageLoader.Init` Hook 注入真实对局图标，以 `TypeMatch.TRAINING` + `SeriesType.Bo1` 启动游戏内实战对局（不触发 AutoSave、零 VRS），赛后返回生涯自动结算 PR/礼物/连播掉状态并彻底清除临时队与临时假人。
+- **验证与部署**：`16/16` Harmony Hook 通过 `audit_harmony_safety --check`（`0` RISK / `0` Missing）；Release + 分析器 `0` 警告 `0` 错误；已部署至 `Release` 与游戏目录（`262,144 bytes`，SHA-256 `C2BA099E678E35A540AF3EC73F9A1BE1C51369B8E5C5168B9F9EE5F258CB1B62`）。
+
+
+### 2026-12-04 — `EM.MatchCenterAndLife` v2.1.1：子 Canvas 批次隔离 + 分帧换肤消除切页卡顿 + 首页开播三保险点击修复
+
+- **切页卡顿彻底优化**（[GlobalUiOverhaulModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/GlobalUiOverhaulModule.cs)、[ModernSidebarAndTopBarModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ModernSidebarAndTopBarModule.cs)、[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)）：
+  - **独立子 `Canvas` 隔离**：分别为 `HullPageBackdrop`、`HullModernSidebar` 与 `HullNativeViewportHost` 挂载独立嵌套 `Canvas`（侧栏与视口配 `GraphicRaycaster`），使悬停/切页/弹幕/转盘动画不再触发根 `Canvas/MainWindows` 的全量 2000+ 节点重批。
+  - **延迟 2 帧 + 分帧时间片换肤**：切页时不再同步扫描全屏 `Image` 树，改为延后 2 帧再按每帧 `<= 1.2ms`（上限 48 个 `Image`）分帧处理，并优先按 `Image.color` 快速预筛，跳过 ~85% 无需改色的节点再决定是否执行 `GetComponent`。
+  - **消除重复刷新**：无自定义页面打开时 `HideCustomPagesOnly()` 立即早退，消除单次切页触发 3 次 `ForceRefreshNow()` 及主页 `Renew` 时的 3 级联 `ForceRebuildLayout`；并加入 `SwitchWindows` 耗时监控日志（`>= 40ms` 记录原版切换耗时）。
+- **首页「立即开播」点击三保险修复**（[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)）：
+  - 为 `GoLivePill` 按钮独立挂载 `Button` 并清除 `trainingsHolder` 内非按钮装饰层的 `raycastTarget`；在 `» 邀请` 标题栏右侧（`trainingsHolder` 外部）同步新增常驻「● 立即开播」胶囊键；并在 `Tick()` 中加入无弹窗防护的鼠标抬起屏幕矩形命中兜底（`0.30s` 防抖），彻底避免 `Home/infos/Scroll View` 吞掉点击事件。
+- **编译与部署**：Release + 分析器 `0` 警告 `0` 错误，已部署至 `Release` 与游戏目录（`265,728 bytes`，SHA-256 `19A8E86236B508DA0202E2218D4AE24227241C63F012615B304CEA23D90952BB`）。
+
+
+---
+
+### 更新记录（2026-12-04 — `Hull Match Center & Life v2.2.0`：修复开箱转盘黑屏与 1–2★ 路人数值刻度 + 3D 比赛实时弹幕浮层 + 先定后果再写文案的全生态 AI 系统）
+
+- **修复 CS2 开箱转盘黑屏与豆腐块、补齐实时直播反馈**（`ProLifeHubPanel.cs`、`Cs2CaseSimulatorModule.cs`）：
+  - 根因定位：`_caseReelStrip` 原未设置左对齐锚点（默认 `pivot = (0.5, 0.5)`），导致向负方向平移后 52 格转盘整条移出 `RectMask2D` 视野；且开箱结束与 AI 回复时在 `SelectTab(1)` 之前入队弹幕被重建清空。已改为 `pivot = (0, 0.5)`、先重建后发弹幕，并全面清理不支持的彩色 Emoji 豆腐块。
+  - 新增开箱直播间顶部实时在线观众/热度/水友打赏动态条，以及底部三栏布局（出货展示 + 实时观众反应/擦肩惊呼/礼物播报聊天墙 + 出货高光收藏）。
+- **修复临时 1–2★ 高分路人数值刻度（EM2026 真实 `1–20` 属性体系）**（`LadderPugMatchModule.cs`）：
+  - 根因定位：EM2026 `Attributes` 实际刻度为 `1.0–20.0`（5★ 顶级职业哥约 `16–20`），此前误填 `42–58` 导致底层钳位至全属性 `20.0` 满级神仙。已校准为真 1–2★ 路人数值（枪法/反应 `5.6–8.0`，道具/战术/配合 `3.0–5.2`，自适应低 `MapTraining`），并补齐 `MemberContract`/`MentalStatus`/`PhysicalStatus` 与 `p.Initialize()`。
+- **新增 3D 比赛内实时滚动弹幕与观众浮层**（`LiveMatchDanmakuOverlay.cs`、`MatchCenterPlugin.cs`）：
+  - 零 `SimMod` Harmony Hook 风险：在 `GameState.Simulating` 场景轻量轮询 `SimulationMod` 的实时击杀、爆头、AWP/沙鹰、3K/4K/ACE 多杀、1vN 残局、A/B 包点安放、比分/赛点与观众数，挂载穿透式顶部弹幕画布与右上角一键开关胶囊，并支持接入 `AiRole.Audience` 在关键局动态生成 AI 观众弹幕。
+- **新增「先定后果 → 再写文案」统一 AI 生态导演引擎与新玩法**（`AiEcosystemEngine.cs`、`PressConferenceModule.cs`、`BoardReviewModule.cs`、`ProLifeHubPanel.AiAndPressTabs.cs`、`LiveTalkShowModule.cs`、`MatchCenterConfig.cs`、`LifeStateStore.cs`）：
+  - 预设系统提示词强制结构化 JSON 先输出 `consequences`（`verdict`、`pr_delta`、`budget_delta`、`morale_delta`、`form_delta`、`board_trust_delta`、`viewer_delta`、`tags`），再输出完全自洽的 `narrative`（`headline`、`speaker`、`body`、`follow_up`、`danmaku[]`）；模组侧按角色安全钳位后直接落盘至真实存档数据（严禁干扰官方 VRS），并提供零 API 纯本地模拟回退。
+  - 新增 **Tab 2「发布会 & 董事会」**：赛前/赛后新闻发布会（对接真实下场/最近正赛、3 家媒体记者、快捷态度或自由发言）+ 俱乐部董事会（持久化 `BoardTrust 0–100` 与 `ActiveBoardDirective`、预算审批/战绩汇报/危机公关/商业分红）。
+  - 新增 **Tab 5「AI 生态配置 & 记录」**：统一配置 Base URL / Key / Model / 自定义俱乐部人设 / 每日自动调用上限，提供 `0–3` 级 AI 接入深度、4 个独立角色开关（观众/选手/记者/董事会）、一键测活与预设提示词实时预览。
+- **验证与部署**：全部 13 个游戏 DLL Harmony 目标通过 `audit_harmony_safety --check`（`0 RISK / 0 Missing`）；Release + Analyzers 编译 `0` 警告 `0` 错误；已同步部署至 Release 与游戏插件目录（`354,304 bytes`，SHA-256 `A4997C5F13D3C5FB0EAE2F5A938E0A38BCDDC2731009495E2415AFA28A5E1F8D`）。
+
+
+### 补充修复（2026-12-04 — `Hull Match Center & Life v2.2.1`：发布会无赛严禁编造假比分 + 天梯实战按所选选手出战）
+
+- **发布会无近期正赛时不再虚构 `2:1` 假比分**（`PressConferenceModule.cs`、`AiEcosystemEngine.cs`、`ProLifeHubPanel.AiAndPressTabs.cs`）：
+  - `AiEcosystemEngine.FindLastFinishedUserMatch(maxDaysAgo: 3)` 改用 `MatchStorage.GetByDateRange` 直接查询近 3 天真实已完赛正式比赛；赛前发布会限制仅当未来 3 天内有已排期正式比赛时开放。
+  - 当无真实目标比赛时，`BuildContextualQuestions` 返回空集合，发布会页面直接展示「暂无赛前/赛后新闻发布会可开」空态提示，彻底消除假 `2:1` 与假「主要竞争对手」提问。
+- **修复实战天梯开播页选人无效、强制按阵容页首发上场的问题**（`LadderPugMatchModule.cs`、`LifeStateStore.cs`、`ProLifeHubPanel.cs`）：
+  - 开战前先将玩家俱乐部原 `MainSquad` 完整备份并落盘至 `LifeStateStore.Current.PendingRestoreMainSquadIds`（防止中途强退丢阵容），随后把开播页所选的 `1–5` 名选手（支持替补上场、单排/双排/多排）写入临时上场名单；不足 5 人时自动生成临时 1–2★ 路人队友（`hull_pugt_*`）补齐 5 人，进入真实 3D 比赛。
+  - 完赛返回生涯或异常强退重进后，第一时间自动恢复原 `MainSquad`、触发 `RaiseMainSquadChanged()` 并清理所有临时路人队友/对手。
+  - 在天梯选人面板标注 `[首发]` / `[替补]`、限制单场最多勾选 5 人、新增「单排（1 人 + 4 路人）」快捷按钮及出战五人实时预览条。
+- **编译与部署**：Release + Analyzers 编译 `0` 警告 `0` 错误（`360,448 bytes`，SHA-256 `02ECD11836049D9FF9ED232C30C43F50A2E5B57DF7A51284FFBC56209DA4E8C8`）；已更新至 Release 目录，因检测到 `EsportsManager` 正在运行（PID `57716`）未强覆盖游戏插件目录。
+
+
+### 补充修复（2026-12-04 — `Hull Match Center & Life v2.2.2`：恢复 3D 队服与奖杯展示 + 赛前/赛后弹窗原生「接受采访」入口）
+
+- **修复全局深紫主题导致 3D 队服与 3D 奖杯消失的问题**（`GlobalUiOverhaulModule.cs`）：
+  - 根因定位：游戏中的 3D 队服（`MainSceneBgContoller._shirtControllers`）与 3D 奖杯（`cupsController`）均挂载于 `3dBg` 下由背景 3D 相机渲染；此前禁用 `3dBg`、覆写全部相机 `clearFlags` 以及在 3D 页面保留不透明 `HullPageBackdrop` 将 3D 展示完全隐藏/遮挡。
+  - 已改为**始终保留 `3dBg` 激活**，改为温和着色 `MainSceneBgContoller._bgMat` 与 `_continueLight` 至深紫靛蓝（且仅调整主非 RT 相机背景色，不触碰任何 RenderTexture/Depth 相机），并在检测到 `Organization` / `KitEditor` / `TrophyRoom` / `Tournament` / `Basecamp` 或任意 3D 队服/奖杯/地球激活时自动隐藏 `HullPageBackdrop`，切回 2D 页面时自动恢复。
+- **在赛前开赛弹窗（`PopupStartDebugMatch`）与赛后胜负弹窗（`WinLossPopup`）新增原生「接受采访」入口**（`NativeShellIntegration.cs`、`PressConferenceModule.cs`、`ProLifeHubPanel.AiAndPressTabs.cs`）：
+  - 在 `PopupStartDebugMatch` 中央 `VS` 正下方（`TWIGGY` 解说区上方空白处）注入穿透防吞点按钮「接受赛前采访」，点击后关闭弹窗并锁定本场正赛直达赛前新闻发布会；发布会顶部提供「返回开赛界面」一键回到 `PopupStartDebugMatch` 开始比赛。
+  - 同步在 `WinLossPopup` 底部注入「接受赛后采访」按钮，一键直达该场赛后发布会。
+- **编译与部署**：未新增任何 Harmony Hook；Release + Analyzers 编译 `0` 警告 `0` 错误；已同步部署至 Release 与游戏 `BepInEx\plugins\Hull Match Center & Life\`（`365,568 bytes`，SHA-256 `0E5ECCCF537166360327AEE45E47C4AC7BD9F49F6ED5C15B41A94EDA7E6E929D`，同时包含 v2.2.1 全部修复）。
+
+
+---
+
+## 变更记录（2026-12-04 — 全量 26 项静态审计修复 + 高分天梯撞车职业哥隔离克隆）
+
+- **全量修复 `STATIC_AUDIT_2026-12-04.md` 16 项 + 新增 10 项静态审计问题（共 26 项）**，6 个插件全量 `Release` + Analyzers 零警告零错误编译，Harmony 安全审计 `0 RISK / 0 Missing`：
+  - **存档安全与跨存档隔离（#01 / #08 / #04 / N03）**：
+    - `EM.MatchCenterAndLife/LifeStateStore.cs`：将每生涯持久化迁入 `Save/<slot>/HullMatchCenterLife/life_<career>.json`（随 F7/F8 `SlotSnapshotStore` 原子快照与回滚），实现一次可追溯旧档迁移；写入改为 `.tmp` + `Flush(true)` + `File.Replace(.bak)` 原子替换；主档损坏时自动从 `.bak` 恢复并将坏档移至 `.corrupt_<ts>` 留证；`DaysSince` 拦截负数防止回档锁死冷却；切换存档或退回主菜单触发 `OnCareerContextChanged` 与 `ResetAllCareerSessions()` 清空跨档内存残留。
+    - `EM.MatchCenterAndLife/AiEcosystemEngine.cs` 及所有 AI 消费者：派发前捕获 `CareerIdentity(Slot, CareerId, TeamId)`，主线程回调前核验生涯与场景一致性，过期响应直接丢弃并通过 `onStaleCancelled` 释放 `IsBusy`。
+  - **实战天梯可靠性与新功能：高分天梯撞车职业哥隔离克隆（#06 / N01 / N06）**：
+    - `EM.MatchCenterAndLife/LadderPugMatchModule.cs`：构造敌队提前至修改 `MainSquad` 前，异常路径按阶段局部回滚（恢复 `MainSquad` + 清理临时比赛/队员/对手）；若自选出战俱乐部选手无 IGL 则自动为首名临时路人队友分配 IGL；接入 `LiveMatchDanmakuOverlay` 实时回合计数校验完赛状态，提前退出不再刷取胜场礼物/PR。
+    - **高分天梯职业哥克隆**：CS2 Premier 25,000+ 与 FACEIT Level 10 对局有概率在敌方生成 1–2 名非本队现役职业选手的**完全隔离临时克隆体**（`hull_pugp_*`，复制真实 Nick/姓名/国籍/角色/属性，并通过 `ImageLoader.Init` `ref string id` 前缀重定向无缝加载真实职业哥原版/工坊/自定义头像），赛场弹幕自动播报撞车高光，离场后自动彻底删除克隆体，绝不修改任何真实职业选手或其所属俱乐部。
+    - `EM.MatchCenterAndLife/LiveMatchDanmakuOverlay.cs`：回放/纯观战/测试赛场景（`isTestMatch` / `autoTestingMode` / `replayViewer` / `ViewerOnly`）下自动抑制弹幕与 AI 观众调用。
+  - **玩法、UI 与快照系统修复（#02 / #05 / #10 / #12 / #14 / #15 / #16 / N04 / N07 / N08 / N09 / N10）**：
+    - `MatchCenterPlugin.cs` + `NativeShellIntegration.cs` + `EM.MatchCenterAndLife.csproj`：`OpenMatchDetail` 返回 `bool` 仅在成功打开时抑制原版弹窗；`ReturnToPreMatchPopup` 恢复已钉选赛前比赛；`WinLossPopup`「接受赛后采访」移至右上角防遮挡；统一版本号常量与程序集版本至 `2.3.0`。
+    - `ProLifeEngine.cs`：用按日字典 `DailyStreamHours` 严格计算 7 天滚动直播时长。
+    - `UiThemeFactory.cs`：`ClearChildren` 销毁前解绑所有后代 `Selectable` 指针防止 `UiClickRouter` 闭包泄漏。
+    - `GlobalUiOverhaulModule.cs`：分离 `_msbcThemed` 与 `_backdropApplied`，避免首帧 `_msbc` 未就绪时漏刷 3D 背景与主相机。
+    - `DenseCalendarModule.cs`：封闭预选赛半决赛双场原子创建+回滚；晋级 `PromoteQualifierWinnerIntoMainEvent` 校验落地并失败回补被顶替 AI 队后才置 `Completed` 发邮件；`OnRegisterPlayerPrefix` 补齐 `OnTournamentRegistred` 回调。
+    - `EM.SimFixKit/SlotSnapshotStore.cs`：`Queue()` 遍历候选快照做 payload 哈希校验，自动跳过损坏快照回退至更早有效快照；`ApplyPending()` 隔离生涯不匹配/损坏的 `restore_*.ready` 到 `_quarantined_*` 不再永久锁死 F8。
+    - `MatchCenterConfig.cs`：`TalkAiApiKey` 落盘采用机器绑定 `obf:v1:` 透明混淆存储（支持手动粘贴明文自动迁移）；`ClubAndTourneyPlugin.cs` 与 `ZhAndVrsPlugin.cs` JSON 写入升级为原子替换。
+  - **其余插件与同步脚本修复（#03 / #07 / #09 / #11 / #13 / N02 / N05）**：
+    - 消除全库全部 3 处 `[RISK]` Harmony Hook：`LoadingCreditsModule.cs` 移除 `IntroView.GoToMainMenu`（改由 `OnDestroy` + `Tick` 轮询 `_menuLoaded`）；`SponsorRealismModule.cs` 移除 `SponsorFiltersPanel.ReadControls`（改由 `RefilterKeepingSelection`/`CheckSearch`/`TryGetFilterType` 同步）；`AiBridgeProbePlugin.cs` 将 `MatchesEngine.GetTeamOneSeriesChance` 替换为安全目标 `MatchOddsCalculator.SeriesChance`（`[OK]`, 496B）。
+    - `EM.AiBridgeProbe/AiBridgeProbePlugin.cs`：`MainThreadDispatcher.RunOnMainThread` 引入 `Interlocked.CompareExchange` 原子门控防止超时委托滞后执行。
+    - `EM.ZhAndVrsPatch/ZhAndVrsPlugin.cs`：`RxErsZh` 补齐 `(?<![A-Za-z])` 左词界保护 `PLAYERS 排名` 等后缀含 `ERS` 的英文词。
+    - `tools/sync-to-game.ps1` 与 `tools/restore-backup.ps1`：全量纳入 6 个插件（含 `Hull Match Center & Life` 与 `Hull realization supplement`），构建前先检测游戏进程与 `.dotnet`/PATH SDK，增量备份被覆盖及新增的 `CustomAssets` PNG；回滚严格匹配 `yyyyMMdd_HHmmss` 目录、还原 `CustomAssets` 且 0 恢复时抛错。
+
+
+### 补充更新（2026-12-04 — 二轮静态审计 20 项边界加固：`R2-01`..`R2-14` + `S2-01`..`S2-06`）
+
+- **生态存档与 AI 密钥/额度加固（`R2-03` / `R2-04` / `R2-11` / `R2-14`）**：
+  - `LifeStateStore.cs`：主档缺失或损坏时均尝试 `.bak` 恢复，恢复后立即原子重建主档防止未再次 `Save()` 退出丢失；仅在 `HasStableCareerId`（`Slot` 与 `CareerId` 均就绪）时执行一次性旧档迁移，并自动提正已落入临时文件名（`life_slot.json` / `life_team_*.json`）的生态状态；新增 `PendingRestoreMainSquadTeamId` 绑定首发恢复归属球队。
+  - `AiEcosystemEngine.cs`：现实日后台自动调用额度迁出存档槽，改为独立存放在本机 `HullMatchCenterLife\local_ai_quota.json`（原子写入），避免 F8 回档或切档重复刷满当日额度。
+  - `MatchCenterConfig.cs` & `ProLifeHubPanel.AiAndPressTabs.cs`：API Key 混淆升级为带 8 字节 HMAC-SHA256 校验标签的 `obf:v2:`（同时严格校验兼容旧 `obf:v1:`）；更换电脑或 Windows 账户校验失败时拒绝返回乱码、保留原密文不被覆盖，并在设置界面明确提示重填。
+- **异步锁令牌与赛场弹幕隔离（`R2-07` / `R2-10` / `S2-03`）**：
+  - `BoardReviewModule.cs`、`PressConferenceModule.cs`、`LiveTalkShowModule.cs` 引入单调递增 `_activeRequestToken`，过期请求回调仅在令牌仍匹配时才能释放 `IsBusy`/`IsAiBusy`。
+  - `LiveMatchDanmakuOverlay.cs` 引入 `_matchSessionSeq` 与地图标识核对，防止换图或切场后串入上一场 AI 弹幕与热度。
+- **实战天梯、职业哥克隆与封闭预选赛回滚（`R2-05` / `R2-06` / `R2-08` / `R2-09` / `S2-01` / `S2-02` / `S2-04` / `S2-05` / `S2-06`）**：
+  - `LadderPugMatchModule.cs` & `MatchCenterPlugin.cs`：`mutatedMainSquad = true` 提前至 `MainSquad.Clear()` 前且仅在核对恢复成功后才清空持久化恢复记录；`ActivePugSession` 绑定 `OwnerCareer`/`OwnerTeamId` 并在回主菜单或换档时直接作废旧会话绝不覆写他队首发；结算改按 `StreamerIds` 精确匹配；清理与崩溃兜底同步清除 `GlobalValues.CurrentMatch` 与残留 `hull_pug_*` 比赛；`Tick()` 在关闭 3D 弹幕时仍独立轮询 `SimulationMod` 回合比分保证完赛检测准确；职业哥筛选池排除已解散俱乐部且在 `elitePool` 人数不足时从 `generalPool` 补齐。
+  - `DenseCalendarModule.cs`：`CreateQualifierMatch` 在 `TodayMatches.Add` 失败时内部自动回滚已写入 `MatchStorage` 的半决赛。
+- **快照隔离与原子校验同步/回滚脚本（`R2-01` / `R2-02` / `R2-12` / `R2-13`）**：
+  - `EM.SimFixKit/SlotSnapshotStore.cs`：`Apply()` 显式检测 `restore_*.ready` 缺失 `manifest.json` 或缺失 `slot` 载荷并隔离到带唯一后缀的 `_quarantined_*`，解除槽位 F8 阻塞。
+  - `tools/sync-to-game.ps1` & `tools/restore-backup.ps1`：采用 `.staging_<stamp>` 暂存构建并写完 `schemaVersion=2, complete=true` 清单后再原子发布目录；逐文件记录所有同步目标（DLL、JSON、奖杯与 PNG）的覆盖与新增 SHA-256；回滚精准清除新增插件 DLL/配置并保留玩家事后自行替换的同名文件（哈希对比不一致即保留）。
+- **验证**：全部 6 插件 `Release` + Analyzers 0 警告 0 错误，沙箱端到端测试（`R2-01`/`R2-02`/`R2-12`）与单元测试（`R2-13`/`R2-14`）全通过，游戏目录与 `Release\` SHA-256 三端一致。
+
+
+### 补充更新（2026-12-04 — `Hull Match Center & Life v2.3.1` 弹窗采访按钮防堆叠 + 发布会每场限答 3 题防无限刷）
+
+- **赛前/赛后弹窗采访按钮重定位（`NativeShellIntegration.cs`）**：
+  - 新增 `ResolvePopupHeaderHost` 自动定位弹窗卡片/标题栏容器并对齐标题垂直中心，将 `HullPreMatchInterviewBtn` 与 `HullPostMatchInterviewBtn` 统一移至弹窗顶部左侧标题栏空白区（附加 `LayoutElement.ignoreLayout = true`），彻底避免赛前弹窗展开「显示胜率」后与中央「冒险进行快速比赛」按钮堆叠，亦不遮挡右上角关闭按钮。
+  - 按钮文案与配色按真实作答进度动态显示：`接受赛前/赛后采访` → `继续赛前/赛后采访 (X/3)` → `赛前/赛后采访完成 (3/3)`。
+- **发布会单题限答一次与每场 3 题上限（`LifeStateStore.cs`、`PressConferenceModule.cs`、`ProLifeHubPanel.AiAndPressTabs.cs`）**：
+  - `LifeSaveState` 新增持久化 `AnsweredPressQuestionKeys`（键格式 `{phase}:{matchId}:{questionIndex}`），并兼容旧存档从 `PressHistory` / `CompletedPre/PostPressMatchIds` 自动迁移已答记录。
+  - `PressConferenceModule.SubmitAnswer` 强制校验 `questionIndex`、已答题数上限（`MaxQuestionsPerPhase = 3`）、单题防重及并发 `_inFlightQuestionKey`（回调落地前再次复核），彻底杜绝重复刷同一问题。
+  - `ProLifeHubPanel.AiAndPressTabs.cs` 顶部展示 `X/3 题` 进度、已答媒体页签标注 `[已答]` 并禁用快捷态度/自由输入/发布按钮，作答完成后自动切换至下一道未答问题。
+- **验证与部署**：`EM.MatchCenterAndLife`（`v2.3.1.0`）`Release` + Analyzers 0 警告 0 错误编译，无代理项 Emoji 字符，已同步至 `Release\` 与游戏目录（三端 SHA-256 `3D6E8FB2D288087E...` 一致）。
+
+
+### 补充更新（2026-12-04 — `Hull Match Center & Life v2.3.2` FM/EA FC 风格发布会题库与发言卡片改版）
+
+- **情境化 FM/EA FC 风格题库与定制回答（`PressConferenceModule.cs`）**：
+  - 新增 `MatchPressContext`、`PressToneKind`（自信心理战 / 冷静战术流 / 热情力挺 / 微笑玩梗 / 严厉吹风机 / 冷脸挡回）与 `PressAnswerOption`。
+  - 赛前/赛后共 3 个媒体槽位改为读取真实赛况上下文（双方 VRS 排名与强弱关系、主/客队首选地图 `FirstPickMap`、主力评分最高选手、队内 IGL、低状态选手、存在转会/续约诉求选手、对手核心、赛后真实比分与 MVP、近期连胜/连败走势），按 `match.Id + phase` 稳定哈希抽题，每道题附带 4 条贴合题干的具体发言选项（带语气标签及对应 PR/士气/状态/信任/热度倾向）。
+  - 本地裁决引擎 `BuildLocalPressDecision` 按 6 种语气类型生成贴合对手、赛事与议题的标题、专栏点评、记者追问与社区弹幕，并在接通外部 AI 时同步传出记者名、议题与语气标签。
+- **发布会界面改版与注释措辞收敛（`ProLifeHubPanel.AiAndPressTabs.cs`、`NativeShellIntegration.cs`）**：
+  - 左侧回答区由原来的 4 个通用按钮改为滚动列表中的 4 张完整发言卡片（左侧语气色条 + `[语气标签]` + 具体台词，支持悬停高亮与已答锁定），底部保留自定义输入框。
+  - 将 `NativeShellIntegration.cs` 中涉及布局对齐的注释调整为客观行为描述。
+- **验证与部署**：`EM.MatchCenterAndLife`（`v2.3.2.0`）`Release` + Analyzers 0 警告 0 错误，改动源码 `surrogate_chars=0`，已同步至 `Release\` 与游戏插件目录（`428,544 B`，三端 SHA-256 `EF6CD7E329227B9C...` 一致）。
+
+
+### 补充更新（2026-12-04 — 特区区旗 / 台湾奥运旗替换 + 无指挥阵容按领袖值自动分配 IGL）
+
+- **港澳特别行政区区旗与中华台北奥运旗支持（`EM.ClubAndTourneySuite`）**：
+  - 从 Wikimedia Commons 获取香港特别行政区区旗（`Flag_of_Hong_Kong.svg`）、澳门特别行政区区旗（`Flag_of_Macau.svg`）及中华台北奥委会会旗（`Flag_of_Chinese_Taipei_for_Olympic_Games.svg`），统一裁去底部半透明边缘并归一化为 `480×320` 不透明 PNG 存放至 `assets\flags_png\`（同步至 `CustomAssets\Flags\` 与 `BepInEx\config\EM.ModSuite\flags\`，并纳入 `tools\sync-to-game.ps1`）。
+  - 新增 `src\EM.ClubAndTourneySuite\RegionalFlagOverrideModule.cs`：运行时更新 `GameManager._flags`（补齐原版缺失的 `Macau`/`Macao` 与 `Chinese Taipei` 条目并替换 `Hong Kong`/`Taiwan` 贴图）与 `CountriesDatabase.Instance.Countries`，清理 `ImageLoader.RecordedSprites` 旧缓存；同时 Hook `ImageLoader.Init`（`ImageLoaderType.FLAG`）、`TrophyRoomWindow.Show`、`TournamentOverview.SetupMainInfo`、`TournamentsRow.Init`、`PopupStartDebugMatch.Init`、`PopupMatchDetails.Init`、`ScheduleNextMatchMiniWindow.Renew`、`SquadPlayerRow.Init`、`SquadStaffRow.Init`，支持赛事以 `Country="China"` 搭配港澳台城市名时按城市匹配对应区旗/奥运旗（荣誉室仅替换赛事举办地旗帜，不改动下方选手/对手旗帜）。
+  - `ClubAndTourneyPlugin.cs` 中 `AutoAlphaModule.OnSetSpritePrefix` 跳过 `ImageLoaderType.FLAG`，避免对白底奥运旗执行纯色去背或 1:1 补方。
+- **无指挥阵容自动分配 IGL（`EM.MatchCenterAndLife v2.3.3`）**：
+  - `LadderPugMatchModule.cs` 新增 `GetLeadershipScore` / `PickHighestLeadershipPlayer`（优先 `AttributeType.Leader`，平手按 `AttributeType.Tactic`、`Rating` 及俱乐部正式队员优先）。
+  - 实战天梯出战 5 人若均无 `IsIGL`，自动临时指派给领袖值最高队员，并将原队 IGL 列表与临时指派 ID 写入 `LifeSaveState`（`PendingRestoreIglPlayerIds` / `PendingRevertTempIglPlayerId`），赛后、异常回滚及崩溃重载时恢复原 IGL 状态；敌方临时天梯队无现役职业 IGL 时同样按领袖值最高者分配并同步 `StartIGLId`。
+  - 常规生涯模式下，当主力 5 人 `MainSquad` 持续 1.5 秒无 IGL 或触发 `PopupStartDebugMatch.StartSimulation` 时，自动将 IGL 分配给主力中 `Leader` 最高者。
+- **验证与部署**：`EM.ClubAndTourneySuite`（`2,606,592 B`，SHA-256 `872B32740211C77A...`）与 `EM.MatchCenterAndLife`（`v2.3.3.0`，`433,664 B`，SHA-256 `B3A22783040119A6...`）均通过 `Release` + Analyzers 0 警告 0 错误编译，部署前确认 `EsportsManager.exe` 未运行，三端 DLL 与三张旗帜 PNG 校验一致。

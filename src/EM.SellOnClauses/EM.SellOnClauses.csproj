@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>HullSellOnClauses</AssemblyName>
+    <RootNamespace>EM.SellOnClauses</RootNamespace>
+    <OutputPath>$(MSBuildThisFileDirectory)bin\Release\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Strictly standalone & independently uninstallable: zero hard dependency on other ModSuite plugins -->
+    <Reference Remove="EM.Framework" />
+    <Reference Remove="EM.Core" />
+    <Reference Remove="EM.Sdk" />
+  </ItemGroup>
+</Project>

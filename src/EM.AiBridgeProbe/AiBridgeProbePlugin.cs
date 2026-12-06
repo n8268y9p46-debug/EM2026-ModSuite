@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -186,8 +187,13 @@ namespace EM.AiBridgeProbe
         public static Task<T> RunOnMainThread<T>(Func<T> func, int timeoutMs = 8000)
         {
             var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Atomic gate: 0=Queued, 1=Running, 2=TimedOut (prevents late execution after caller timed out).
+            int state = 0;
+
             _queue.Enqueue(() =>
             {
+                if (Interlocked.CompareExchange(ref state, 1, 0) != 0)
+                    return;
                 try
                 {
                     tcs.TrySetResult(func());
@@ -202,7 +208,8 @@ namespace EM.AiBridgeProbe
             {
                 Task.Delay(timeoutMs).ContinueWith(_ =>
                 {
-                    tcs.TrySetException(new TimeoutException($"Main-thread dispatch timed out after {timeoutMs}ms"));
+                    if (Interlocked.CompareExchange(ref state, 2, 0) == 0)
+                        tcs.TrySetException(new TimeoutException($"Main-thread dispatch timed out after {timeoutMs}ms"));
                 });
             }
             return tcs.Task;
@@ -821,10 +828,43 @@ namespace EM.AiBridgeProbe
             }
         }
 
+        private static readonly HashSet<string> MutatingRoutes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "/i18n/reload",
+            "/load/last",
+            "/save/auto",
+            "/openorg",
+            "/kitselect",
+            "/kitsetpos",
+            "/openkitdirect",
+            "/openkit",
+            "/repair/rankings",
+            "/recover/teams",
+            "/probe/flush",
+            "/rpc"
+        };
+
+        private static bool IsAllowedLoopbackOrigin(string origin)
+        {
+            if (string.IsNullOrEmpty(origin)) return true;
+            return origin.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                   origin.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase);
+        }
+
         private void HandleContext(HttpListenerContext ctx)
         {
             try
             {
+                // Block cross-origin browser CSRF (both GET and simple form POST) before touching any game state.
+                string origin = ctx.Request.Headers["Origin"];
+                string secFetchSite = ctx.Request.Headers["Sec-Fetch-Site"];
+                if (!IsAllowedLoopbackOrigin(origin) ||
+                    string.Equals(secFetchSite, "cross-site", StringComparison.OrdinalIgnoreCase))
+                {
+                    WriteJson(ctx.Response, 403, new { error = "Forbidden: cross-origin browser requests are blocked" });
+                    return;
+                }
+
                 if (!string.IsNullOrEmpty(_token))
                 {
                     var hdr = ctx.Request.Headers["X-EM-Token"] ?? ctx.Request.QueryString["token"] ?? "";
@@ -838,7 +878,14 @@ namespace EM.AiBridgeProbe
                 string path = (ctx.Request.Url?.AbsolutePath ?? "/").TrimEnd('/').ToLowerInvariant();
                 if (string.IsNullOrEmpty(path)) path = "/";
 
-                if (path == "/rpc" && ctx.Request.HttpMethod == "POST")
+                if (MutatingRoutes.Contains(path) &&
+                    !string.Equals(ctx.Request.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase))
+                {
+                    WriteJson(ctx.Response, 405, new { error = $"Method Not Allowed: use POST for mutating route {path}" });
+                    return;
+                }
+
+                if (path == "/rpc")
                 {
                     HandleJsonRpc(ctx);
                     return;
@@ -855,12 +902,22 @@ namespace EM.AiBridgeProbe
 
         private void HandleJsonRpc(HttpListenerContext ctx)
         {
+            if (ctx.Request.ContentLength64 > 262144)
+            {
+                WriteJson(ctx.Response, 413, new { error = "RPC payload too large" });
+                return;
+            }
             using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
             var body = reader.ReadToEnd();
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
-            string method = root.TryGetProperty("method", out var mEl) ? mEl.GetString() : "";
+            string method = root.TryGetProperty("method", out var mEl) ? (mEl.GetString() ?? "") : "";
             object id = root.TryGetProperty("id", out var idEl) ? idEl.ToString() : null;
+            if (string.IsNullOrWhiteSpace(method))
+            {
+                WriteJson(ctx.Response, 400, new { jsonrpc = "2.0", id, error = new { code = -32600, message = "Missing method" } });
+                return;
+            }
 
             var qs = new System.Collections.Specialized.NameValueCollection();
             if (root.TryGetProperty("params", out var pEl) && pEl.ValueKind == JsonValueKind.Object)
@@ -1073,7 +1130,7 @@ namespace EM.AiBridgeProbe
                         if (mw == null) return (object)new { ok = false, error = "MainWindows not found" };
                         try
                         {
-                            mw.SwitchWindows("Organization", team, false);
+                            mw.SwitchWindows("Organization", team.Id, false);
                             return (object)new { ok = true, teamId = team.Id, message = "SwitchWindows Organization dispatched" };
                         }
                         catch (Exception ex)
@@ -1116,11 +1173,12 @@ namespace EM.AiBridgeProbe
                         var decal = win.SelectedDrawn();
                         if (decal == null && win._draft != null) decal = win._draft.Find(win._selectedKind, win._selectedRef);
                         if (decal == null) return (object)new { ok = false, error = "no selected decal" };
-                        float u = float.TryParse(qs["u"], out var uv) ? uv : decal.U;
-                        float v = float.TryParse(qs["v"], out var vv) ? vv : decal.V;
+                        float beforeU = decal.U;
+                        float u = float.TryParse(qs["u"], NumberStyles.Float, CultureInfo.InvariantCulture, out var uv) ? uv : decal.U;
+                        float v = float.TryParse(qs["v"], NumberStyles.Float, CultureInfo.InvariantCulture, out var vv) ? vv : decal.V;
                         win._draft.MoveDecal(decal, decal.Island, u, v, 0f);
                         win.Changed();
-                        return (object)new { ok = true, beforeU = decal.U, island = decal.Island, u, v };
+                        return (object)new { ok = true, beforeU, island = decal.Island, u, v };
                     }).GetAwaiter().GetResult();
 
                 case "/kitdecalinfo":
@@ -1245,7 +1303,7 @@ namespace EM.AiBridgeProbe
                             "GET /health", "GET /snapshot", "GET /teams?filter=&femaleOnly=true", "GET /players?filter=donk", "GET /findplayer?id=donk", "GET /team?id=Spirit",
                             "GET /tournaments", "GET /tactics", "GET /i18n/dump?onlyMissing=true",
                             "GET /i18n/untranslated", "POST /i18n/reload", "GET /inspect/type?name=VrsModel",
-                            "GET /inspect/ui?max=200", "GET /probe/events", "GET /logs", "GET /load/last", "GET /save/auto", "GET /repair/rankings", "GET /recover/teams", "GET /emdb/tables", "GET /emdb/table?name=teams.csv", "POST /probe/flush", "POST /rpc"
+                            "GET /inspect/ui?max=200", "GET /probe/events", "GET /logs", "POST /load/last", "POST /save/auto", "POST /repair/rankings", "POST /recover/teams", "GET /emdb/tables", "GET /emdb/table?name=teams.csv", "POST /probe/flush", "POST /rpc"
                         }
                     };
             }
@@ -1350,6 +1408,7 @@ namespace EM.AiBridgeProbe
     {
         private static bool _installed;
         private static readonly HashSet<string> _recentMatchDispatch = new(StringComparer.Ordinal);
+        private static readonly Queue<string> _recentMatchOrder = new();
 
         public static void Initialize(Harmony harmony, ManualLogSource log)
         {
@@ -1363,8 +1422,10 @@ namespace EM.AiBridgeProbe
                 if (probe != null)
                     harmony.Patch(probe, prefix: new HarmonyMethod(typeof(SdkHookCompatModule), nameof(ProbeSignaturePrefix)));
 
-                // New game builds renamed GetTeamOneWinPercentage -> GetTeamOneSeriesChance.
-                var winrateTarget = AccessTools.Method(typeof(MatchesEngine), "GetTeamOneSeriesChance");
+                // Hook MatchOddsCalculator.SeriesChance ([OK], 496B) instead of MatchesEngine.GetTeamOneSeriesChance
+                // (48B wrapper with early call at +09). SeriesPlan.Team1SeriesChance is computed directly by SeriesChance.
+                var winrateTarget = AccessTools.Method(typeof(MatchOddsCalculator), nameof(MatchOddsCalculator.SeriesChance),
+                    new[] { typeof(Il2CppSystem.Collections.Generic.IReadOnlyList<float>), typeof(int) });
                 var winratePostfix = AccessTools.Method(typeof(EM.Sdk.Hooks.WinrateHooks), "Postfix");
                 if (winrateTarget != null && winratePostfix != null)
                     harmony.Patch(winrateTarget, postfix: new HarmonyMethod(winratePostfix));
@@ -1391,7 +1452,7 @@ namespace EM.AiBridgeProbe
                 if (matchInstall != null)
                     harmony.Patch(matchInstall, prefix: new HarmonyMethod(typeof(SdkHookCompatModule), nameof(MatchTryInstallPrefix)));
 
-                log?.LogInfo("[SdkHookCompat] Updated MatchesEngine hooks installed: GetTeamOneSeriesChance + EndMatch(2/3) + AutoGenerateMatch.");
+                log?.LogInfo("[SdkHookCompat] Updated match hooks installed: MatchOddsCalculator.SeriesChance + EndMatch(2/3) + AutoGenerateMatch.");
             }
             catch (Exception ex)
             {
@@ -1456,7 +1517,12 @@ namespace EM.AiBridgeProbe
                 if (!string.IsNullOrEmpty(id))
                 {
                     if (!_recentMatchDispatch.Add(id)) return;
-                    if (_recentMatchDispatch.Count > 256) _recentMatchDispatch.Clear();
+                    _recentMatchOrder.Enqueue(id);
+                    while (_recentMatchOrder.Count > 256)
+                    {
+                        string oldest = _recentMatchOrder.Dequeue();
+                        _recentMatchDispatch.Remove(oldest);
+                    }
                 }
                 typeof(EM.Sdk.Hooks.MatchHooks).GetMethod("PostfixEndMatch", BindingFlags.NonPublic | BindingFlags.Static)?.Invoke(null, new object[] { __0 });
             }

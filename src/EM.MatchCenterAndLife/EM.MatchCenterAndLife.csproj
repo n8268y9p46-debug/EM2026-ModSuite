@@ -2,6 +2,9 @@
   <PropertyGroup>
     <AssemblyName>HullMatchCenterAndLife</AssemblyName>
     <RootNamespace>EM.MatchCenterAndLife</RootNamespace>
+    <Version>2.3.3</Version>
+    <AssemblyVersion>2.3.3.0</AssemblyVersion>
+    <FileVersion>2.3.3.0</FileVersion>
     <OutputPath>$(MSBuildThisFileDirectory)bin\Release\</OutputPath>
   </PropertyGroup>
   <ItemGroup>

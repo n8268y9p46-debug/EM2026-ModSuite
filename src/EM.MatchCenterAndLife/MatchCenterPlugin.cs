@@ -8,9 +8,10 @@ using UnityEngine;
 
 namespace EM.MatchCenterAndLife
 {
-    [BepInPlugin("com.hull.matchcenterlife", "Hull Match Center & Life", "1.1.0")]
+    [BepInPlugin("com.hull.matchcenterlife", "Hull Match Center & Life", PluginVersion)]
     public sealed class MatchCenterPlugin : BasePlugin
     {
+        internal const string PluginVersion = "2.4.0";
         internal static ManualLogSource LogSource;
         internal static HltvMatchDetailPanel MatchDetailPanel;
         internal static ProLifeHubPanel ProLifeHub;
@@ -21,8 +22,10 @@ namespace EM.MatchCenterAndLife
         {
             LogSource = Log;
             MatchCenterConfig.Bind(Config);
+            LifeStateStore.OnCareerContextChanged += ResetAllCareerSessions;
 
             var harmony = new Harmony("com.hull.matchcenterlife");
+            UiClickRouter.Initialize(harmony);
             PatchSafe(harmony, typeof(PopupMatchDetails), nameof(PopupMatchDetails.Init),
                 prefix: nameof(OnPopupMatchDetailsInitPrefix));
             PatchSafe(harmony, typeof(MatchesEngine), nameof(MatchesEngine.RecordERSResults),
@@ -31,8 +34,11 @@ namespace EM.MatchCenterAndLife
                 postfix: nameof(OnTopMenuInitPostfix));
             PatchSafe(harmony, typeof(HomeWindow_rd2), nameof(HomeWindow_rd2.Renew),
                 postfix: nameof(OnHomeWindowRenewPostfix));
+            PatchSafe(harmony, typeof(EmailView), nameof(EmailView.SetupBody),
+                postfix: nameof(OnEmailViewSetupBodyPostfix));
 
             DenseCalendarModule.Initialize(harmony);
+            LadderPugMatchModule.Initialize(harmony);
 
             ClassInjector.RegisterTypeInIl2Cpp<MatchCenterHost>();
             var hostGo = new GameObject("HullMatchCenterHost");
@@ -40,7 +46,26 @@ namespace EM.MatchCenterAndLife
             hostGo.hideFlags = HideFlags.HideAndDontSave;
             hostGo.AddComponent<MatchCenterHost>();
 
-            Log.LogInfo("[HullMatchCenter] Loaded v1.1.0: Native CSTV Sidebar + Full-Content HLTV Detail + Home Live Entry + Dense Multi-Tournament Calendar & Qualifiers.");
+            Log.LogInfo($"[HullMatchCenter] Loaded v{PluginVersion}: Consequence-First AI Ecosystem + High-ELO Pro Cameo Clones + Live 3D Match Danmaku + Slot-Local Atomic Persistence.");
+        }
+
+        internal static void ResetAllCareerSessions()
+        {
+            try
+            {
+                PressConferenceModule.ResetSessionState();
+                SpecialPressModule.End();
+                SocialMediaAndNewsModule.ResetSessionState();
+                TeamMeetingModule.ResetSessionState();
+                BoardReviewModule.ResetSessionState();
+                LiveTalkShowModule.ResetSessionState();
+                Cs2CaseSimulatorModule.ResetSessionState();
+                LadderPugMatchModule.ResetSessionState();
+                DenseCalendarModule.ResetSessionState();
+                LiveMatchDanmakuOverlay.Teardown();
+                ProLifeHub?.ResetSessionState();
+            }
+            catch { }
         }
 
         private static void PatchSafe(Harmony harmony, Type t, string method, string prefix = null, string postfix = null)
@@ -73,7 +98,8 @@ namespace EM.MatchCenterAndLife
                 if (match == null) return true;
 
                 MatchDetailPanel ??= new HltvMatchDetailPanel();
-                NativeShellIntegration.OpenMatchDetail(match);
+                if (!NativeShellIntegration.OpenMatchDetail(match))
+                    return true;
 
                 try { __instance.gameObject.SetActive(false); } catch { }
                 return false;
@@ -99,7 +125,40 @@ namespace EM.MatchCenterAndLife
 
         private static void OnHomeWindowRenewPostfix(HomeWindow_rd2 __instance)
         {
-            try { NativeShellIntegration.EnsureHomeLiveStreamButton(__instance); }
+            try
+            {
+                NativeShellIntegration.EnsureHomeLiveStreamButton(__instance);
+                GlobalUiOverhaulModule.RequestActiveWindowReskin();
+            }
+            catch { }
+        }
+
+        private static void OnEmailViewSetupBodyPostfix(EmailView __instance)
+        {
+            try
+            {
+                if (__instance == null || __instance._email == null) return;
+                string note = TransferEventWatcher.BuildCounterOfferBodyNote(__instance._email);
+                if (string.IsNullOrEmpty(note)) return;
+
+                // Append-only into the active email body text without touching vanilla fee display or mutating DataEmail in save.
+                var target = __instance._bodyAfterContent != null &&
+                             __instance._bodyAfterContent.gameObject.activeSelf &&
+                             !string.IsNullOrWhiteSpace(__instance._bodyAfterContent.text)
+                    ? __instance._bodyAfterContent
+                    : __instance._bodyBeforeContent;
+
+                if (target == null)
+                    target = __instance._bodyAfterContent;
+                if (target == null) return;
+
+                string cur = target.text ?? "";
+                if (cur.IndexOf("【对方最新还价】", StringComparison.Ordinal) >= 0) return;
+
+                if (!target.gameObject.activeSelf)
+                    target.gameObject.SetActive(true);
+                target.text = string.IsNullOrWhiteSpace(cur) ? note : (cur.TrimEnd() + "\n\n" + note);
+            }
             catch { }
         }
 
@@ -109,7 +168,9 @@ namespace EM.MatchCenterAndLife
             _bypassToVanillaPopup = true;
             try
             {
-                var popup = _lastVanillaPopup ?? PopupCreator.Instance?._matchDetailsPopup;
+                PopupMatchDetails popup = _lastVanillaPopup != null
+                    ? _lastVanillaPopup
+                    : (PopupCreator.Instance != null ? PopupCreator.Instance._matchDetailsPopup : null);
                 if (popup != null)
                 {
                     popup.gameObject.SetActive(true);
@@ -129,6 +190,8 @@ namespace EM.MatchCenterAndLife
         public MatchCenterHost(IntPtr ptr) : base(ptr) { }
 
         private float _nativeCheckTimer;
+        private bool _wasInCareerOrSim;
+        private bool _wasInputFocused;
 
         private void Start()
         {
@@ -140,6 +203,10 @@ namespace EM.MatchCenterAndLife
         {
             try
             {
+                UiClickRouter.Pump();
+                AiEcosystemEngine.PumpCallbacks();
+                LiveMatchDanmakuOverlay.Tick(Time.unscaledDeltaTime);
+
                 if (MatchCenterPlugin.MatchDetailPanel == null)
                     MatchCenterPlugin.MatchDetailPanel = new HltvMatchDetailPanel();
                 if (MatchCenterPlugin.ProLifeHub == null)
@@ -149,19 +216,46 @@ namespace EM.MatchCenterAndLife
                 if (_nativeCheckTimer <= 0f)
                 {
                     _nativeCheckTimer = 0.6f;
-                    NativeShellIntegration.EnsureInitialized();
+                    bool inCareer = NativeShellIntegration.IsInCareerScene();
+                    bool inSimScene = LiveMatchDanmakuOverlay.IsInLiveSimulationScene ||
+                                      UnityEngine.Object.FindObjectOfType<SimulationMod>() != null;
+                    if (inCareer)
+                    {
+                        _wasInCareerOrSim = true;
+                        LifeStateStore.EnsureLoadedForCurrentCareer();
+                        NativeShellIntegration.EnsureInitialized();
+                    }
+                    else if (!inSimScene && _wasInCareerOrSim && GlobalValues.DataTeam == null)
+                    {
+                        _wasInCareerOrSim = false;
+                        LiveMatchDanmakuOverlay.Teardown();
+                        LadderPugMatchModule.AbandonSessionOnMainMenu();
+                        LifeStateStore.ResetLoadedContext();
+                        MatchCenterPlugin.ResetAllCareerSessions();
+                    }
                 }
 
+                GlobalUiOverhaulModule.Tick();
+                ModernSidebarAndTopBarModule.Tick();
+                LadderPugMatchModule.Tick();
                 NativeShellIntegration.Tick();
+                TransferEventWatcher.Tick(Time.unscaledDeltaTime);
 
-                if (Input.GetKeyDown(KeyCode.Escape))
+                bool inputFocusedNow = UiTheme.IsAnyInputFieldFocused();
+                bool suppressHotkeys = inputFocusedNow || _wasInputFocused;
+                _wasInputFocused = inputFocusedNow;
+
+                if (!suppressHotkeys)
                 {
-                    if (NativeShellIntegration.IsAnyCustomScreenOpen)
-                        NativeShellIntegration.CloseCurrentCustomScreen();
-                }
-                else if (Input.GetKeyDown(MatchCenterConfig.HubHotkey.Value))
-                {
-                    NativeShellIntegration.ToggleCstvHub();
+                    if (Input.GetKeyDown(KeyCode.Escape))
+                    {
+                        if (NativeShellIntegration.IsAnyCustomScreenOpen)
+                            NativeShellIntegration.CloseCurrentCustomScreen();
+                    }
+                    else if (Input.GetKeyDown(MatchCenterConfig.HubHotkey.Value))
+                    {
+                        NativeShellIntegration.ToggleCstvHub();
+                    }
                 }
 
                 MatchCenterPlugin.ProLifeHub.Tick(Time.unscaledDeltaTime);

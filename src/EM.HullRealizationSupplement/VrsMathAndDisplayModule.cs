@@ -27,6 +27,7 @@ namespace EM.HullRealizationSupplement
 
         // Bounded cache: matchId -> BO1/BO3/BO5 series-map factor
         private static readonly Dictionary<string, double> SeriesFactorCache = new(StringComparer.Ordinal);
+        private static readonly Queue<string> SeriesFactorOrder = new();
         private const int MaxSeriesCacheSize = 8192;
 
         // PopupMatchDetailsSetup tracking so MatchERSDetails.Setup knows which match is being displayed
@@ -149,10 +150,21 @@ namespace EM.HullRealizationSupplement
 
             if (!string.IsNullOrEmpty(match.Id))
             {
-                if (SeriesFactorCache.Count >= MaxSeriesCacheSize)
-                    SeriesFactorCache.Clear();
-                if (inspectMapRounds || !SeriesFactorCache.ContainsKey(match.Id))
+                bool exists = SeriesFactorCache.ContainsKey(match.Id);
+                if (!exists)
+                {
+                    while (SeriesFactorOrder.Count >= MaxSeriesCacheSize)
+                    {
+                        string oldest = SeriesFactorOrder.Dequeue();
+                        SeriesFactorCache.Remove(oldest);
+                    }
+                    SeriesFactorOrder.Enqueue(match.Id);
                     SeriesFactorCache[match.Id] = factor;
+                }
+                else if (inspectMapRounds)
+                {
+                    SeriesFactorCache[match.Id] = factor;
+                }
             }
 
             return factor;
@@ -166,10 +178,10 @@ namespace EM.HullRealizationSupplement
 
             try
             {
-                // Read SeriesType, Team1Score, and Team2Score from MatchStorage.
+                // Read SeriesType, Team1Score, Team2Score, and MapStats round margins consistently with SingleMatch/PopupMatchDetails.
                 var dm = MatchStorage.Get(matchId);
                 if (dm != null)
-                    return ComputeSeriesMapFactor(dm, inspectMapRounds: false);
+                    return ComputeSeriesMapFactor(dm, inspectMapRounds: true);
             }
             catch { }
 

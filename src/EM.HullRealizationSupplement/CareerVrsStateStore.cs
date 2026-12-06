@@ -127,6 +127,7 @@ namespace EM.HullRealizationSupplement
         public List<CompletedMajorSummary> CompletedMajors { get; set; } = new();
         public List<RegionAppearanceEntry> RegionHistory { get; set; } = new();
         public Dictionary<string, List<string>> DeclinedTournaments { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, Dictionary<string, VrsRegion>> ActiveMajorStartRegions { get; set; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -142,6 +143,37 @@ namespace EM.HullRealizationSupplement
         private static CareerSupplementState _state = new();
         private static DateTime _lastHistoryRecordDate = DateTime.MinValue;
         private static bool _dirty;
+        private static Dictionary<string, List<RegionAppearanceEntry>> _historyByPlayerId;
+
+        private static void InvalidateHistoryIndex() => _historyByPlayerId = null;
+
+        private static Dictionary<string, List<RegionAppearanceEntry>> GetOrBuildHistoryIndex()
+        {
+            if (_historyByPlayerId != null) return _historyByPlayerId;
+            var idx = new Dictionary<string, List<RegionAppearanceEntry>>(StringComparer.Ordinal);
+            var hist = _state?.RegionHistory;
+            if (hist != null)
+            {
+                for (int i = 0; i < hist.Count; i++)
+                {
+                    var e = hist[i];
+                    if (e?.LineupIds == null) continue;
+                    for (int j = 0; j < e.LineupIds.Count; j++)
+                    {
+                        string pid = e.LineupIds[j];
+                        if (string.IsNullOrEmpty(pid)) continue;
+                        if (!idx.TryGetValue(pid, out var list))
+                        {
+                            list = new List<RegionAppearanceEntry>(8);
+                            idx[pid] = list;
+                        }
+                        list.Add(e);
+                    }
+                }
+            }
+            _historyByPlayerId = idx;
+            return idx;
+        }
 
         public static void Initialize(ManualLogSource log)
         {
@@ -167,6 +199,9 @@ namespace EM.HullRealizationSupplement
         {
             _loadedPath = null;
             _lastHistoryRecordDate = DateTime.MinValue;
+            _dirty = false;
+            _state = new CareerSupplementState();
+            InvalidateHistoryIndex();
             EnsureLoaded();
         }
 
@@ -203,6 +238,27 @@ namespace EM.HullRealizationSupplement
             }
         }
 
+        private static CareerSupplementState NormalizeLoadedState(CareerSupplementState loaded)
+        {
+            loaded.ActiveMajorQuota ??= new MajorRegionQuota();
+            loaded.CompletedMajors ??= new List<CompletedMajorSummary>();
+            loaded.RegionHistory ??= new List<RegionAppearanceEntry>();
+            loaded.DeclinedTournaments = loaded.DeclinedTournaments != null
+                ? new Dictionary<string, List<string>>(loaded.DeclinedTournaments, StringComparer.Ordinal)
+                : new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var startMap = new Dictionary<string, Dictionary<string, VrsRegion>>(StringComparer.Ordinal);
+            if (loaded.ActiveMajorStartRegions != null)
+            {
+                foreach (var kv in loaded.ActiveMajorStartRegions)
+                {
+                    if (!string.IsNullOrEmpty(kv.Key) && kv.Value != null)
+                        startMap[kv.Key] = new Dictionary<string, VrsRegion>(kv.Value, StringComparer.Ordinal);
+                }
+            }
+            loaded.ActiveMajorStartRegions = startMap;
+            return loaded;
+        }
+
         public static void EnsureLoaded()
         {
             string path = ResolveCareerStatePath();
@@ -212,6 +268,7 @@ namespace EM.HullRealizationSupplement
             _loadedPath = path;
             _lastHistoryRecordDate = DateTime.MinValue;
             _dirty = false;
+            InvalidateHistoryIndex();
 
             if (File.Exists(path))
             {
@@ -220,22 +277,156 @@ namespace EM.HullRealizationSupplement
                     var loaded = JsonSerializer.Deserialize<CareerSupplementState>(File.ReadAllText(path));
                     if (loaded != null)
                     {
-                        _state = loaded;
-                        _state.ActiveMajorQuota ??= new MajorRegionQuota();
-                        _state.CompletedMajors ??= new List<CompletedMajorSummary>();
-                        _state.RegionHistory ??= new List<RegionAppearanceEntry>();
-                        _state.DeclinedTournaments ??= new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                        _state = NormalizeLoadedState(loaded);
                         _log?.LogInfo($"[HullRealization] Loaded career VRS state: Majors={_state.CompletedMajors.Count}, RegionHistory={_state.RegionHistory.Count}, Quota(EU={_state.ActiveMajorQuota.GetTotal(VrsRegion.Europe)}, AM={_state.ActiveMajorQuota.GetTotal(VrsRegion.Americas)}, AS={_state.ActiveMajorQuota.GetTotal(VrsRegion.Asia)})");
                         return;
                     }
                 }
                 catch (Exception ex)
                 {
-                    _log?.LogWarning($"[HullRealization] Failed loading career VRS state ({path}), starting fresh: {ex.Message}");
+                    _log?.LogWarning($"[HullRealization] Failed loading primary career VRS state ({path}), trying .bak: {ex.Message}");
+                    try
+                    {
+                        string corruptPath = path + ".corrupt_" + DateTime.UtcNow.ToString("yyyyMMdd_HHmmss");
+                        File.Move(path, corruptPath);
+                    }
+                    catch { }
+                }
+            }
+
+            string bakPath = path + ".bak";
+            if (File.Exists(bakPath))
+            {
+                try
+                {
+                    var loadedBak = JsonSerializer.Deserialize<CareerSupplementState>(File.ReadAllText(bakPath));
+                    if (loadedBak != null)
+                    {
+                        _state = NormalizeLoadedState(loadedBak);
+                        _dirty = true;
+                        SaveNow();
+                        _log?.LogWarning($"[HullRealization] Recovered career VRS state from backup ({bakPath}).");
+                        return;
+                    }
+                }
+                catch (Exception bakEx)
+                {
+                    _log?.LogWarning($"[HullRealization] Backup career VRS state ({bakPath}) also unreadable: {bakEx.Message}");
                 }
             }
 
             _state = new CareerSupplementState();
+        }
+
+        public static void SetMajorStartRegions(string tournamentId, Dictionary<string, VrsRegion> regions)
+        {
+            if (string.IsNullOrEmpty(tournamentId) || regions == null) return;
+            EnsureLoaded();
+            _state.ActiveMajorStartRegions[tournamentId] = new Dictionary<string, VrsRegion>(regions, StringComparer.Ordinal);
+            _dirty = true;
+            SaveNow();
+        }
+
+        public static bool TryGetMajorStartRegions(string tournamentId, out Dictionary<string, VrsRegion> regions)
+        {
+            regions = null;
+            if (string.IsNullOrEmpty(tournamentId)) return false;
+            EnsureLoaded();
+            return _state.ActiveMajorStartRegions != null && _state.ActiveMajorStartRegions.TryGetValue(tournamentId, out regions) && regions != null;
+        }
+
+        public static void RemoveMajorStartRegions(string tournamentId)
+        {
+            if (string.IsNullOrEmpty(tournamentId)) return;
+            EnsureLoaded();
+            if (_state.ActiveMajorStartRegions != null && _state.ActiveMajorStartRegions.Remove(tournamentId))
+                _dirty = true;
+        }
+
+        public static void ReconcileWithLiveWorld(DateTime today)
+        {
+            try
+            {
+                EnsureLoaded();
+                bool changed = false;
+
+                // 1. Prune CompletedMajors recorded during an unsaved session if the Major is still unfinished in the loaded save.
+                if (_state.CompletedMajors != null && _state.CompletedMajors.Count > 0)
+                {
+                    int removedMajors = _state.CompletedMajors.RemoveAll(m =>
+                    {
+                        if (m == null) return true;
+                        if (!string.IsNullOrEmpty(m.TournamentId))
+                        {
+                            var live = DataTournaments.Get(m.TournamentId);
+                            if (live != null && live.State != TournamentState.Finished)
+                                return true;
+                        }
+                        if (today.Year >= 2000 && m.EndDateTicks > today.Date.AddDays(1).Ticks)
+                            return true;
+                        return false;
+                    });
+                    if (removedMajors > 0)
+                    {
+                        var lastCompleted = _state.CompletedMajors.Count > 0
+                            ? _state.CompletedMajors[_state.CompletedMajors.Count - 1]?.EarnedNextQuota
+                            : null;
+                        _state.ActiveMajorQuota = lastCompleted != null ? lastCompleted.Clone() : new MajorRegionQuota();
+                        changed = true;
+                    }
+                }
+
+                // 2. Prune DeclinedTournaments if a save was reloaded from before the withdrawal (team is still in Participants) or finished.
+                if (_state.DeclinedTournaments != null && _state.DeclinedTournaments.Count > 0)
+                {
+                    var staleKeys = new List<string>();
+                    foreach (var kv in _state.DeclinedTournaments)
+                    {
+                        var tour = DataTournaments.Get(kv.Key);
+                        if (tour == null || tour.State == TournamentState.Finished || kv.Value == null)
+                        {
+                            staleKeys.Add(kv.Key);
+                            continue;
+                        }
+                        if (tour.Participants != null)
+                        {
+                            int r = kv.Value.RemoveAll(teamId => string.IsNullOrEmpty(teamId) || tour.Participants.ContainsKey(teamId));
+                            if (r > 0) changed = true;
+                        }
+                        if (kv.Value.Count == 0)
+                            staleKeys.Add(kv.Key);
+                    }
+                    for (int i = 0; i < staleKeys.Count; i++)
+                    {
+                        _state.DeclinedTournaments.Remove(staleKeys[i]);
+                        changed = true;
+                    }
+                }
+
+                // 3. Prune ActiveMajorStartRegions for already finished or vanished Majors.
+                if (_state.ActiveMajorStartRegions != null && _state.ActiveMajorStartRegions.Count > 0)
+                {
+                    var doneIds = new List<string>();
+                    foreach (var kv in _state.ActiveMajorStartRegions)
+                    {
+                        var tour = DataTournaments.Get(kv.Key);
+                        if (tour == null || tour.State == TournamentState.Finished)
+                            doneIds.Add(kv.Key);
+                    }
+                    for (int i = 0; i < doneIds.Count; i++)
+                    {
+                        _state.ActiveMajorStartRegions.Remove(doneIds[i]);
+                        changed = true;
+                    }
+                }
+
+                if (changed)
+                {
+                    _dirty = true;
+                    SaveNow();
+                }
+            }
+            catch { }
         }
 
         public static void SaveIfDirty()
@@ -395,8 +586,11 @@ namespace EM.HullRealizationSupplement
                 _lastHistoryRecordDate = day;
 
             if (addedAny)
-            {
                 _dirty = true;
+
+            if (_dirty)
+            {
+                InvalidateHistoryIndex();
                 SaveIfDirty();
             }
         }
@@ -428,15 +622,19 @@ namespace EM.HullRealizationSupplement
             long latestConflictTicks = 0;
             VrsRegion latestConflictRegion = currentRegion;
 
-            var hist = _state.RegionHistory;
-            for (int i = 0; i < hist.Count; i++)
+            var byPlayer = GetOrBuildHistoryIndex();
+            var checkedEntries = new HashSet<RegionAppearanceEntry>();
+            for (int s = 0; s < starterIds.Count; s++)
             {
-                var entry = hist[i];
-                if (entry == null || entry.Region == currentRegion) continue;
-                if (entry.DateTicks <= windowStartTicks || entry.DateTicks > todayTicks) continue;
-                if (CountCoreOverlap(entry.LineupIds, starterIds) >= 3)
+                string pid = starterIds[s];
+                if (string.IsNullOrEmpty(pid) || !byPlayer.TryGetValue(pid, out var entries)) continue;
+                for (int i = 0; i < entries.Count; i++)
                 {
-                    if (entry.DateTicks > latestConflictTicks)
+                    var entry = entries[i];
+                    if (entry == null || entry.Region == currentRegion) continue;
+                    if (entry.DateTicks <= windowStartTicks || entry.DateTicks > todayTicks) continue;
+                    if (!checkedEntries.Add(entry)) continue;
+                    if (CountCoreOverlap(entry.LineupIds, starterIds) >= 3 && entry.DateTicks > latestConflictTicks)
                     {
                         latestConflictTicks = entry.DateTicks;
                         latestConflictRegion = entry.Region;

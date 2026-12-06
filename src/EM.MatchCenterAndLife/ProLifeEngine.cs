@@ -202,7 +202,7 @@ namespace EM.MatchCenterAndLife
                     for (int i = 0; i < today.Count; i++)
                     {
                         var m = today.get_Item(i);
-                        if (m == null || m.IsMatchOver) continue;
+                        if (m == null || m.IsMatchOver || m.Type == TypeMatch.TRAINING) continue;
                         if (m.Team1Id == myId || m.Team2Id == myId)
                             return m;
                     }
@@ -220,7 +220,7 @@ namespace EM.MatchCenterAndLife
                     foreach (var mid in t.MatchIdList)
                     {
                         var m = MatchStorage.Get(mid);
-                        if (m == null || m.IsMatchOver) continue;
+                        if (m == null || m.IsMatchOver || m.Type == TypeMatch.TRAINING) continue;
                         if (m.Team1Id != myId && m.Team2Id != myId) continue;
                         if (best == null || m.Date.Ticks < best.Date.Ticks)
                             best = m;
@@ -295,6 +295,35 @@ namespace EM.MatchCenterAndLife
             catch { return 9; }
         }
 
+        public static int UpdateAndGetRolling7DayHours(PlayerStreamRecord rec, DateTime today, int addHours)
+        {
+            if (rec == null) return 0;
+            rec.DailyStreamHours ??= new Dictionary<string, int>(StringComparer.Ordinal);
+
+            string todayIso = today.Date.ToString("yyyy-MM-dd");
+            if (addHours > 0)
+            {
+                rec.DailyStreamHours.TryGetValue(todayIso, out int existing);
+                rec.DailyStreamHours[todayIso] = existing + addHours;
+            }
+
+            var staleKeys = new List<string>();
+            int total = 0;
+            DateTime minDay = today.Date.AddDays(-6);
+            foreach (var kv in rec.DailyStreamHours)
+            {
+                if (!DateTime.TryParse(kv.Key, out var d) || d.Date < minDay || d.Date > today.Date || kv.Value <= 0)
+                    staleKeys.Add(kv.Key);
+                else
+                    total += kv.Value;
+            }
+            for (int i = 0; i < staleKeys.Count; i++)
+                rec.DailyStreamHours.Remove(staleKeys[i]);
+
+            rec.HoursLast7Days = total;
+            return total;
+        }
+
         public static bool HasStreamedToday(string playerId)
         {
             var today = LifeStateStore.GetGameDate();
@@ -361,8 +390,7 @@ namespace EM.MatchCenterAndLife
                 else if (daysSince > 1) rec.ConsecutiveDays = 1;
                 else if (daysSince == 0) rec.ConsecutiveDays = Math.Max(1, rec.ConsecutiveDays);
 
-                if (daysSince > 6) rec.HoursLast7Days = 0;
-                rec.HoursLast7Days += hours;
+                UpdateAndGetRolling7DayHours(rec, today, hours);
                 rec.LastStreamDate = today.ToString("yyyy-MM-dd");
                 rec.TotalSessions++;
 
@@ -370,7 +398,7 @@ namespace EM.MatchCenterAndLife
                     maxStreakAfter = rec.ConsecutiveDays;
             }
 
-            if (hours >= 6 || maxStreakAfter >= 3 || players.Any(p => LifeStateStore.GetOrCreatePlayer(p.Id).HoursLast7Days >= 14))
+            if (hours >= 6 || maxStreakAfter >= 3 || players.Any(p => UpdateAndGetRolling7DayHours(LifeStateStore.GetOrCreatePlayer(p.Id), today, 0) >= 14))
             {
                 triggeredFatigue = true;
                 formDelta = hours >= 6 ? -Rng.Next(4, 8) : -Rng.Next(2, 5);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -10,7 +11,6 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
-using EM.AiBridgeProbe;
 using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
 using TMPro;
@@ -23,6 +23,96 @@ using UnityEngine.UI;
 
 namespace EM.ZhAndVrsPatch
 {
+    internal static class SafeProbe
+    {
+        public const string BridgeGuid = "com.esportsmanager.modkit.aibridgeprobe";
+
+        public static bool IsBridgeLoaded()
+        {
+            try
+            {
+                var plugins = IL2CPPChainloader.Instance?.Plugins;
+                return plugins != null && plugins.ContainsKey(BridgeGuid);
+            }
+            catch { return false; }
+        }
+
+        public static void ObservePossibleUntranslated(string text, string keyOrPath, string scene, string source)
+        {
+            if (!IsBridgeLoaded()) return;
+            try { ObserveImpl(text, keyOrPath, scene, source); } catch { }
+        }
+
+        public static void RecordEvent(string category, string summary)
+        {
+            if (!IsBridgeLoaded()) return;
+            try { RecordImpl(category, summary); } catch { }
+        }
+
+        public static void RegisterBridgeHooks(Action onReload, Func<object> onHealth)
+        {
+            if (!IsBridgeLoaded()) return;
+            try { RegisterImpl(onReload, onHealth); } catch { }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ObserveImpl(string text, string keyOrPath, string scene, string source) =>
+            EM.AiBridgeProbe.ProbeStore.ObservePossibleUntranslated(text, keyOrPath, scene, source);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RecordImpl(string category, string summary) =>
+            EM.AiBridgeProbe.ProbeStore.RecordEvent(category, summary);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RegisterImpl(Action onReload, Func<object> onHealth)
+        {
+            EM.AiBridgeProbe.BridgeBus.OnReloadLocalizationRequested += onReload;
+            EM.AiBridgeProbe.BridgeBus.OnExtraHealthRequested += onHealth;
+        }
+    }
+
+    internal static class Il2CppListUtil
+    {
+        public static List<T> ToManaged<T>(Il2CppSystem.Collections.Generic.List<T> list) where T : class
+        {
+            var res = new List<T>();
+            if (list == null) return res;
+            int n = list.Count;
+            for (int i = 0; i < n; i++) res.Add(list.get_Item(i));
+            return res;
+        }
+
+        public static List<T> ToManaged<T>(Il2CppSystem.Collections.Generic.IReadOnlyList<T> ro) where T : class
+        {
+            var res = new List<T>();
+            if (ro == null) return res;
+            var concrete = ro.TryCast<Il2CppSystem.Collections.Generic.List<T>>();
+            if (concrete != null) return ToManaged(concrete);
+            var col = ro.TryCast<Il2CppSystem.Collections.Generic.IReadOnlyCollection<T>>();
+            if (col != null)
+            {
+                int n = col.Count;
+                for (int i = 0; i < n; i++) res.Add(ro.get_Item(i));
+            }
+            return res;
+        }
+
+        public static List<T> ToManaged<T>(Il2CppSystem.Collections.Generic.IList<T> il) where T : class
+        {
+            var res = new List<T>();
+            if (il == null) return res;
+            var concrete = il.TryCast<Il2CppSystem.Collections.Generic.List<T>>();
+            if (concrete != null) return ToManaged(concrete);
+            var col = il.TryCast<Il2CppSystem.Collections.Generic.ICollection<T>>();
+            if (col != null)
+            {
+                int n = col.Count;
+                for (int i = 0; i < n; i++) res.Add(il.get_Item(i));
+            }
+            return res;
+        }
+    }
+
     public enum TravelTicketMode
     {
         Ask = 0,
@@ -65,13 +155,27 @@ namespace EM.ZhAndVrsPatch
     {
         // Word-boundary ERS -> VRS regexes that never corrupt words like PLAYERS / TRANSFERS / ROSTERS
         private static readonly Regex RxErsWord = new(@"(?<![A-Za-z])ERS(?![A-Za-z])", RegexOptions.Compiled);
-        private static readonly Regex RxErsZh = new(@"ERS(?=\s*(?:积分|排名|点数|榜单|分数|体系|权重|奖池|池|系统|席位|资格|变化|调整|重置|计算|排行榜))", RegexOptions.Compiled);
+        private static readonly Regex RxErsZh = new(@"(?<![A-Za-z])ERS(?=\s*(?:积分|排名|点数|榜单|分数|体系|权重|奖池|池|系统|席位|资格|变化|调整|重置|计算|排行榜))", RegexOptions.Compiled);
         private static readonly Regex RxFakeFullNameEn = new(@"\bEsports\s+(?:Regional\s+Standings|Rating\s+Score|Rating\s+System|Ranking\s+System)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex RxFakeFullNameZh = new(@"电竞地区排名|电子竞技地区排名|电竞评分体系|电子竞技评分", RegexOptions.Compiled);
 
         private static Dictionary<string, string> _exactTacticsZh = new(StringComparer.OrdinalIgnoreCase);
         private static Dictionary<string, string> _tableOverrides = new(StringComparer.Ordinal);
         private static readonly List<(Regex rx, string rep)> _tacticTermRules = BuildDefaultTacticTermRules();
+
+        private static void WriteFileAtomicUtf8(string path, string content)
+        {
+            string temp = path + ".tmp";
+            using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var sw = new StreamWriter(fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+            {
+                sw.Write(content);
+                sw.Flush();
+                fs.Flush(true);
+            }
+            if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
+            else File.Move(temp, path);
+        }
 
         public static void LoadExternalDictionaries(ManualLogSource log)
         {
@@ -89,11 +193,11 @@ namespace EM.ZhAndVrsPatch
                     ["ERS Ranking"] = "VRS 世界排名",
                     ["World Ranking"] = "VRS 世界排名"
                 };
-                File.WriteAllText(zhPath, JsonSerializer.Serialize(seed, new JsonSerializerOptions
+                WriteFileAtomicUtf8(zhPath, JsonSerializer.Serialize(seed, new JsonSerializerOptions
                 {
                     WriteIndented = true,
                     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                }), Encoding.UTF8);
+                }));
             }
 
             try
@@ -116,11 +220,11 @@ namespace EM.ZhAndVrsPatch
             if (!File.Exists(tacPath))
             {
                 var seedTac = BuildDefaultExactTacticsDict();
-                File.WriteAllText(tacPath, JsonSerializer.Serialize(seedTac, new JsonSerializerOptions
+                WriteFileAtomicUtf8(tacPath, JsonSerializer.Serialize(seedTac, new JsonSerializerOptions
                 {
                     WriteIndented = true,
                     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                }), Encoding.UTF8);
+                }));
             }
 
             try
@@ -196,7 +300,7 @@ namespace EM.ZhAndVrsPatch
 
             if (!ContainsCjk(translated) && HasSubstantialEnglish(trimmed))
             {
-                ProbeStore.ObservePossibleUntranslated(trimmed, id ?? "tactics", "Sim", "TacticsZh");
+                SafeProbe.ObservePossibleUntranslated(trimmed, id ?? "tactics", "Sim", "TacticsZh");
             }
             return translated;
         }
@@ -518,7 +622,20 @@ namespace EM.ZhAndVrsPatch
             PatchSafe(harmony, typeof(VrsModel), nameof(VrsModel.TimeModifier), prefix: nameof(OnVrsTimeModifierPrefix));
         }
 
-        private static void OnTmpSetTextPrefix(ref string value)
+        private static bool IsInsideInputField(TMP_Text tmp)
+        {
+            if (tmp == null) return false;
+            try
+            {
+                return tmp.GetComponentInParent<TMP_InputField>(true) != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void OnTmpSetTextPrefix(TMP_Text __instance, ref string value)
         {
             if (string.IsNullOrEmpty(value)) return;
             // Ultra-fast rejection path for 99.99% of strings
@@ -530,6 +647,7 @@ namespace EM.ZhAndVrsPatch
                 value.IndexOf("电竞评分", StringComparison.Ordinal) < 0 &&
                 value.IndexOf("电子竞技评分", StringComparison.Ordinal) < 0)
                 return;
+            if (IsInsideInputField(__instance)) return;
             value = TextTransformer.ApplyVrsRealism(value);
         }
 
@@ -550,6 +668,7 @@ namespace EM.ZhAndVrsPatch
                     string next = TextTransformer.ApplyVrsRealism(cur);
                     if (!string.Equals(next, cur, StringComparison.Ordinal))
                     {
+                        if (IsInsideInputField(t)) continue;
                         t.text = next;
                         updated++;
                     }
@@ -635,7 +754,7 @@ namespace EM.ZhAndVrsPatch
 
                 _initialInjectDone = true;
                 _log.LogInfo($"[ZhVrs] StringTable inject complete (locale={selected.Identifier.Code}): VRS={vrsUpdated}, ZhOverrides={zhOverridden}, LiveTMP={liveTmpUpdated}");
-                ProbeStore.RecordEvent("zh_vrs", $"Injected locale {selected.Identifier.Code}: VRS={vrsUpdated}, ZhOverrides={zhOverridden}, LiveTMP={liveTmpUpdated}");
+                SafeProbe.RecordEvent("zh_vrs", $"Injected locale {selected.Identifier.Code}: VRS={vrsUpdated}, ZhOverrides={zhOverridden}, LiveTMP={liveTmpUpdated}");
             }
             catch (Exception ex)
             {
@@ -987,16 +1106,17 @@ namespace EM.ZhAndVrsPatch
             return true;
         }
 
-        public static void ExecuteTicketBooking(bool isFirstClass, DataTeam team, string reason)
+        public static bool ExecuteTicketBooking(bool isFirstClass, DataTeam team, string reason)
         {
             var fe = FinancesEventEngine.Instance;
-            if (fe == null) return;
+            if (fe == null) return false;
             _suppressNextTravelLetter = PatchConfig.SilenceTravelConfirmEmails.Value;
             try
             {
                 fe.BuyTickets(isFirstClass, team);
                 _log.LogInfo($"[AutoTravel] ({reason}) Booked {(isFirstClass ? "头等舱(FirstClass)" : "商务/经济舱")} for {team?.Name ?? "club"}.");
-                ProbeStore.RecordEvent("auto_travel", $"Auto booked tickets ({(isFirstClass ? "FirstClass" : "Economy/Business")})");
+                SafeProbe.RecordEvent("auto_travel", $"Auto booked tickets ({(isFirstClass ? "FirstClass" : "Economy/Business")})");
+                return true;
             }
             finally
             {
@@ -1004,16 +1124,17 @@ namespace EM.ZhAndVrsPatch
             }
         }
 
-        public static void ExecuteHotelBooking(bool isFiveStar, DataTeam team, string reason)
+        public static bool ExecuteHotelBooking(bool isFiveStar, DataTeam team, string reason)
         {
             var fe = FinancesEventEngine.Instance;
-            if (fe == null) return;
+            if (fe == null) return false;
             _suppressNextTravelLetter = PatchConfig.SilenceTravelConfirmEmails.Value;
             try
             {
                 fe.FiveStarHotel(isFiveStar, team);
                 _log.LogInfo($"[AutoTravel] ({reason}) Booked {(isFiveStar ? "五星酒店(5-Star)" : "四星酒店(4-Star)")} for {team?.Name ?? "club"}.");
-                ProbeStore.RecordEvent("auto_travel", $"Auto booked hotel ({(isFiveStar ? "5-Star" : "4-Star")})");
+                SafeProbe.RecordEvent("auto_travel", $"Auto booked hotel ({(isFiveStar ? "5-Star" : "4-Star")})");
+                return true;
             }
             finally
             {
@@ -1109,12 +1230,20 @@ namespace EM.ZhAndVrsPatch
         {
             try
             {
+                var activeDialog = AutoTravelHooks.ActiveTravelDialog;
                 bool shouldShow = AutoTravelHooks.ActiveTravelSubject != null &&
+                                  activeDialog != null &&
+                                  !activeDialog.IsEnd &&
                                   AutoTravelHooks.ActiveTalkContent != null &&
                                   AutoTravelHooks.ActiveTalkContent.gameObject.activeInHierarchy;
 
                 if (!shouldShow)
                 {
+                    if (activeDialog != null && activeDialog.IsEnd)
+                    {
+                        AutoTravelHooks.ActiveTravelDialog = null;
+                        AutoTravelHooks.ActiveTravelSubject = null;
+                    }
                     if (_travelPanelGo != null && _travelPanelGo.activeSelf)
                         _travelPanelGo.SetActive(false);
                     _shownSubject = null;
@@ -1265,11 +1394,20 @@ namespace EM.ZhAndVrsPatch
             {
                 PatchConfig.TicketMode.Value = mode;
                 var talk = AutoTravelHooks.ActiveTravelDialog;
-                string dyn = talk?.Messages?.Count > 0 ? talk.Messages.get_Item(talk.Messages.Count - 1)?.DynamicValue : null;
-                var team = TalkEventEngine.TravellingTeamOf(dyn);
-                AutoTravelHooks.ExecuteTicketBooking(mode == TravelTicketMode.FirstClass, team, "OneClick-UI");
-                try { AutoTravelHooks.ActiveTalkContent?.ClickIgnore(); } catch { }
+                if (talk == null || talk.IsEnd)
+                {
+                    AutoTravelHooks.ActiveTravelDialog = null;
+                    AutoTravelHooks.ActiveTravelSubject = null;
+                    return;
+                }
+                AutoTravelHooks.ActiveTravelDialog = null;
                 AutoTravelHooks.ActiveTravelSubject = null;
+                string dyn = talk.Messages?.Count > 0 ? talk.Messages.get_Item(talk.Messages.Count - 1)?.DynamicValue : null;
+                var team = TalkEventEngine.TravellingTeamOf(dyn);
+                if (AutoTravelHooks.ExecuteTicketBooking(mode == TravelTicketMode.FirstClass, team, "OneClick-UI"))
+                {
+                    try { AutoTravelHooks.ActiveTalkContent?.ClickIgnore(); } catch { }
+                }
             }
             catch { }
         }
@@ -1280,11 +1418,20 @@ namespace EM.ZhAndVrsPatch
             {
                 PatchConfig.HotelMode.Value = mode;
                 var talk = AutoTravelHooks.ActiveTravelDialog;
-                string dyn = talk?.Messages?.Count > 0 ? talk.Messages.get_Item(talk.Messages.Count - 1)?.DynamicValue : null;
-                var team = TalkEventEngine.TravellingTeamOf(dyn);
-                AutoTravelHooks.ExecuteHotelBooking(mode == TravelHotelMode.FiveStar, team, "OneClick-UI");
-                try { AutoTravelHooks.ActiveTalkContent?.ClickIgnore(); } catch { }
+                if (talk == null || talk.IsEnd)
+                {
+                    AutoTravelHooks.ActiveTravelDialog = null;
+                    AutoTravelHooks.ActiveTravelSubject = null;
+                    return;
+                }
+                AutoTravelHooks.ActiveTravelDialog = null;
                 AutoTravelHooks.ActiveTravelSubject = null;
+                string dyn = talk.Messages?.Count > 0 ? talk.Messages.get_Item(talk.Messages.Count - 1)?.DynamicValue : null;
+                var team = TalkEventEngine.TravellingTeamOf(dyn);
+                if (AutoTravelHooks.ExecuteHotelBooking(mode == TravelHotelMode.FiveStar, team, "OneClick-UI"))
+                {
+                    try { AutoTravelHooks.ActiveTalkContent?.ClickIgnore(); } catch { }
+                }
             }
             catch { }
         }
@@ -1292,14 +1439,23 @@ namespace EM.ZhAndVrsPatch
 
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     [BepInDependency(EM.Framework.FrameworkInfo.Guid)]
-    [BepInDependency(AiBridgeProbePlugin.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(SafeProbe.BridgeGuid, BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class ZhAndVrsPlugin : BasePlugin
     {
         public const string PluginGuid = "com.esportsmanager.modkit.zhandvrspatch";
         public const string PluginName = "EM Full ZH, VRS Realism & AutoTravel";
         public const string PluginVersion = "1.0.0";
 
+        private static ManualLogSource _staticLog;
         private Harmony _harmony;
+
+        public static void ReloadNow()
+        {
+            if (_staticLog != null)
+                TextTransformer.LoadExternalDictionaries(_staticLog);
+            LocalizationAndVrsHooks.TryInjectStringTables(force: true);
+            LocalizationAndVrsHooks.RefreshRoundTacticDescription(force: true);
+        }
 
         public override void Load()
         {
@@ -1325,6 +1481,7 @@ namespace EM.ZhAndVrsPatch
             var gate = EM.Sdk.CompatibilityGate.Check(Log, PluginName);
             Log.LogInfo($"[{PluginName}] CompatibilityGate Passed={gate.Passed} Unity={gate.ReportedUnityVersion}");
 
+            _staticLog = Log;
             TextTransformer.LoadExternalDictionaries(Log);
 
             _harmony = new Harmony(PluginGuid);
@@ -1334,23 +1491,19 @@ namespace EM.ZhAndVrsPatch
             ClassInjector.RegisterTypeInIl2Cpp<ZhVrsRuntimeBehaviour>();
             AddComponent<ZhVrsRuntimeBehaviour>();
 
-            // Hook into AI Bridge hot-reload & health
-            BridgeBus.OnReloadLocalizationRequested += () =>
-            {
-                TextTransformer.LoadExternalDictionaries(Log);
-                LocalizationAndVrsHooks.TryInjectStringTables(force: true);
-                LocalizationAndVrsHooks.RefreshRoundTacticDescription(force: true);
-            };
-            BridgeBus.OnExtraHealthRequested += () => new
-            {
-                module = PluginName,
-                fullZh = PatchConfig.EnableFullZh.Value,
-                tacticsZh = PatchConfig.EnableTacticsZh.Value,
-                vrsText = PatchConfig.EnableVrsTextRealism.Value,
-                vrsAlgo = PatchConfig.EnableVrsAlgoRealism.Value,
-                ticketMode = PatchConfig.TicketMode.Value.ToString(),
-                hotelMode = PatchConfig.HotelMode.Value.ToString()
-            };
+            // Hook into AI Bridge hot-reload & health (guarded safely when optional EM.AiBridgeProbe is absent)
+            SafeProbe.RegisterBridgeHooks(
+                ReloadNow,
+                () => new
+                {
+                    module = PluginName,
+                    fullZh = PatchConfig.EnableFullZh.Value,
+                    tacticsZh = PatchConfig.EnableTacticsZh.Value,
+                    vrsText = PatchConfig.EnableVrsTextRealism.Value,
+                    vrsAlgo = PatchConfig.EnableVrsAlgoRealism.Value,
+                    ticketMode = PatchConfig.TicketMode.Value.ToString(),
+                    hotelMode = PatchConfig.HotelMode.Value.ToString()
+                });
 
             Log.LogInfo($"[{PluginName}] Ready.");
         }

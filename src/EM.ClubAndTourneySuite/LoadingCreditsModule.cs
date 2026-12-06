@@ -25,6 +25,7 @@ namespace EM.ClubAndTourneySuite
         };
         private static readonly Dictionary<string, Texture2D> Textures = new();
         private static ManualLogSource _log;
+        private static IntroView _introView;
         private static GameObject _introCanvas;
         private static CanvasGroup _page1Group;
         private static CanvasGroup _page2Group;
@@ -40,9 +41,8 @@ namespace EM.ClubAndTourneySuite
             var close = new HarmonyMethod(typeof(LoadingCreditsModule), nameof(Close));
             try
             {
-                // IntroView.Start hook (IntroView.WaitIntro is an IEnumerator coroutine).
+                // Hook IntroView.Start and IntroView.OnDestroy; Tick() polls _menuLoaded instead of hooking GoToMainMenu (SHARED_RVA/EARLY_BRANCH).
                 harmony.Patch(AccessTools.Method(typeof(IntroView), nameof(IntroView.Start)), postfix: open);
-                harmony.Patch(AccessTools.Method(typeof(IntroView), nameof(IntroView.GoToMainMenu)), prefix: close);
                 harmony.Patch(AccessTools.Method(typeof(IntroView), nameof(IntroView.OnDestroy)), prefix: close);
             }
             catch (Exception ex)
@@ -53,7 +53,13 @@ namespace EM.ClubAndTourneySuite
 
         public static void Tick(float deltaTime)
         {
-            if (_introCanvas == null || _page1Group == null || _page2Group == null) return;
+            if (_introCanvas == null) return;
+            if (_introView == null || _introView._menuLoaded)
+            {
+                Close();
+                return;
+            }
+            if (_page1Group == null || _page2Group == null) return;
             _elapsed += Mathf.Clamp(deltaTime, 0f, 0.2f);
             if (_elapsed < _switchAt) return;
 
@@ -70,7 +76,8 @@ namespace EM.ClubAndTourneySuite
 
         private static void Show(IntroView __instance)
         {
-            if (_introCanvas != null || __instance._menuLoaded) return;
+            if (_introCanvas != null || __instance == null || __instance._menuLoaded) return;
+            _introView = __instance;
             try
             {
                 using var stream = typeof(LoadingCreditsModule).Assembly.GetManifestResourceStream(ResourcePrefix + "credits.txt");
@@ -181,6 +188,7 @@ namespace EM.ClubAndTourneySuite
 
         private static void Close()
         {
+            _introView = null;
             if (_introCanvas == null) return;
             _introCanvas.SetActive(false);
             UnityEngine.Object.Destroy(_introCanvas);

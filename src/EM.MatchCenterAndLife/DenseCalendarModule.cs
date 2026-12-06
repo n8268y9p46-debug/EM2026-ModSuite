@@ -18,6 +18,13 @@ namespace EM.MatchCenterAndLife
         private static bool _inDoubleMatchPass;
         private static readonly Dictionary<string, string> _afternoonTriggeredDay = new(StringComparer.OrdinalIgnoreCase);
 
+        public static void ResetSessionState()
+        {
+            _fillingTournamentContext = null;
+            _inDoubleMatchPass = false;
+            _afternoonTriggeredDay.Clear();
+        }
+
         public static void Initialize(Harmony harmony)
         {
             PatchSafe(harmony, typeof(TournamentYearScheduler), nameof(TournamentYearScheduler.HasTournamentOverlap),
@@ -37,6 +44,7 @@ namespace EM.MatchCenterAndLife
                 prefix: nameof(OnRegisterPlayerPrefix));
 
             PatchSafe(harmony, typeof(TournamentEngine), nameof(TournamentEngine.CheckEvents),
+                prefix: nameof(OnCheckEventsPrefix),
                 postfix: nameof(OnCheckEventsPostfix));
 
             PatchSafe(harmony, typeof(CalendarController), nameof(CalendarController.OnMatchEnded),
@@ -100,13 +108,19 @@ namespace EM.MatchCenterAndLife
                 {
                     var t = list.get_Item(i);
                     if (t == null || !t.HasSchedule) continue;
-                    if (t.Tier != TournamentType.T3 && t.Tier != TournamentType.T4) continue;
-                    if (t.IsLan) continue;
 
                     DateTime ts = ToManagedDate(t.DateStart).AddDays(-1);
                     DateTime te = ToManagedDate(t.DateEnd);
                     if (s <= te && e >= ts)
+                    {
+                        // Never override vanilla overlap protection when colliding with any LAN or Major/T1/T2 event!
+                        if (t.IsLan || (t.Tier != TournamentType.T3 && t.Tier != TournamentType.T4))
+                        {
+                            __result = true;
+                            return;
+                        }
                         overlapCount++;
+                    }
                 }
 
                 __result = overlapCount >= maxConcurrent;
@@ -189,6 +203,10 @@ namespace EM.MatchCenterAndLife
                 if (!MatchCenterConfig.EnableConcurrentOnlineEvents.Value)
                     return true;
 
+                // Enforce full vanilla eligibility, capacity, 5-player squad, and org-duplicate rules before bypassing!
+                if (!IsBaseRegistrationEligible(tournament, team))
+                    return true;
+
                 if (!CanTeamEnterEvent(team.Id, tournament, out _))
                     return true;
 
@@ -206,6 +224,47 @@ namespace EM.MatchCenterAndLife
             }
         }
 
+        private static bool IsBaseRegistrationEligible(DataTournament tournament, DataTeam team)
+        {
+            if (tournament == null || team == null || string.IsNullOrEmpty(team.Id)) return false;
+            if (tournament.State != TournamentState.Registration) return false;
+            if (IsTeamInTournament(tournament, team.Id)) return false;
+            if (tournament.ParticipantCountTarget > 0 &&
+                tournament.Participants != null &&
+                tournament.Participants.Count >= tournament.ParticipantCountTarget)
+                return false;
+            if (!HasFiveFieldablePlayers(team)) return false;
+            if (HasSameOrgParticipant(tournament, team)) return false;
+            try
+            {
+                if (!TournamentEngine.CanParticipateInTournament(tournament, team))
+                    return false;
+            }
+            catch { }
+            return true;
+        }
+
+        private static bool HasSameOrgParticipant(DataTournament tournament, DataTeam candidate)
+        {
+            if (tournament?.Participants == null || candidate == null) return false;
+            try
+            {
+                string myOrg = TournamentEngine.GetOrgRegistrationKey(candidate);
+                if (string.IsNullOrEmpty(myOrg)) return false;
+                foreach (var kv in tournament.Participants)
+                {
+                    if (string.IsNullOrEmpty(kv.Key)) continue;
+                    var existing = SafeGetTeam(kv.Key);
+                    if (existing == null) continue;
+                    string org = TournamentEngine.GetOrgRegistrationKey(existing);
+                    if (string.Equals(org, myOrg, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private static bool OnRegisterPlayerPrefix(DataTournament tournament, DataTeam team)
         {
             if (!MatchCenterConfig.EnableConcurrentOnlineEvents.Value) return true;
@@ -213,36 +272,56 @@ namespace EM.MatchCenterAndLife
 
             try
             {
+                if (!IsBaseRegistrationEligible(tournament, team))
+                    return true;
+
                 int maxOnline = Math.Clamp(MatchCenterConfig.MaxTeamConcurrentOnline.Value, 1, 3);
                 var active = ProLifeEngine.GetActiveTournamentsSafe();
                 var overlappingOnlineRegs = new List<DataTournament>();
+                int overlappingInProgressOnline = 0;
 
                 for (int i = 0; i < active.Count; i++)
                 {
                     var other = active[i];
                     if (other == null || other.Id == tournament.Id) continue;
-                    if (other.State != TournamentState.Registration) continue;
-                    if (other.Participants == null || !other.Participants.ContainsKey(team.Id)) continue;
+                    if (other.State == TournamentState.Finished) continue;
+                    if (!IsTeamInTournament(other, team.Id)) continue;
                     if (!DatesOverlap(tournament, other)) continue;
 
-                    // Remove any overlapping LAN conflict; keep non-conflicting online registrations up to cap.
+                    // If already playing an InProgress tournament that conflicts (especially LAN), fall back to vanilla rejection.
+                    if (other.State == TournamentState.InProgress)
+                    {
+                        if (tournament.IsLan || other.IsLan)
+                            return true;
+                        overlappingInProgressOnline++;
+                        continue;
+                    }
+
+                    if (other.State != TournamentState.Registration) continue;
+
+                    // Remove any overlapping LAN registration conflict; keep non-conflicting online registrations up to cap.
                     if (tournament.IsLan || other.IsLan)
                         other.RemoveParticipant(team.Id);
                     else
                         overlappingOnlineRegs.Add(other);
                 }
 
+                if (!tournament.IsLan && overlappingInProgressOnline >= maxOnline)
+                    return true;
+
                 // If registering for an online event would exceed the team's concurrent online cap, drop lowest-tier overflow.
-                if (!tournament.IsLan && overlappingOnlineRegs.Count >= maxOnline)
+                int allowedRegs = Math.Max(0, maxOnline - 1 - overlappingInProgressOnline);
+                if (!tournament.IsLan && overlappingOnlineRegs.Count > allowedRegs)
                 {
-                    overlappingOnlineRegs.Sort((a, b) => ((int)b.Tier).CompareTo((int)a.Tier));
-                    int toDrop = overlappingOnlineRegs.Count - (maxOnline - 1);
+                    overlappingOnlineRegs.Sort((a, b) => GetTierPrestigeRank(b.Tier).CompareTo(GetTierPrestigeRank(a.Tier)));
+                    int toDrop = overlappingOnlineRegs.Count - allowedRegs;
                     for (int i = 0; i < toDrop && i < overlappingOnlineRegs.Count; i++)
                         overlappingOnlineRegs[i].RemoveParticipant(team.Id);
                 }
 
                 tournament.AddParticipant(team.Id);
                 try { DataEmails.DeactivateAllByAuthor(tournament.Id, EmailAuthorType.Tournament); } catch { }
+                try { TournamentEngine.OnTournamentRegistred?.Invoke(tournament); } catch { }
                 return false;
             }
             catch
@@ -292,6 +371,68 @@ namespace EM.MatchCenterAndLife
         // =====================================================================
         // 2. DAILY CHECK: WITHDRAWALS, VRS REPLACEMENTS & CLOSED QUALIFIERS
         // =====================================================================
+        private static void OnCheckEventsPrefix()
+        {
+            try
+            {
+                if (GlobalValues.DataTeam == null) return;
+                var today = LifeStateStore.GetGameDate();
+                // Backfill any unaccepted VRS replacement seats BEFORE vanilla CheckEvents transitions today's tournaments to InProgress!
+                BackfillDueReplacementOffersBeforeStart(today);
+            }
+            catch (Exception ex)
+            {
+                MatchCenterPlugin.LogSource?.LogWarning($"[HullMatchCenter] OnCheckEventsPrefix error: {ex.Message}");
+            }
+        }
+
+        private static void BackfillDueReplacementOffersBeforeStart(DateTime today)
+        {
+            var st = LifeStateStore.Current;
+            if (st.PendingReplacementOffers == null || st.PendingReplacementOffers.Count == 0) return;
+
+            string myId = GlobalValues.TeamId ?? "";
+            bool changed = false;
+
+            for (int i = st.PendingReplacementOffers.Count - 1; i >= 0; i--)
+            {
+                var offer = st.PendingReplacementOffers[i];
+                if (offer == null)
+                {
+                    st.PendingReplacementOffers.RemoveAt(i);
+                    changed = true;
+                    continue;
+                }
+
+                var t = SafeGetTournament(offer.TournamentId);
+                if (t == null)
+                {
+                    st.PendingReplacementOffers.RemoveAt(i);
+                    changed = true;
+                    continue;
+                }
+
+                if (t.State == TournamentState.Registration && (ToManagedDate(t.DateStart) - today).Days <= 0)
+                {
+                    st.PendingReplacementOffers.RemoveAt(i);
+                    changed = true;
+
+                    bool needSeat = t.ParticipantCountTarget <= 0 ||
+                                    t.Participants == null ||
+                                    t.Participants.Count < t.ParticipantCountTarget;
+                    if (needSeat && !IsTeamInTournament(t, myId))
+                    {
+                        var fallbackAi = FindBestVrsReplacement(t, excludeTeamId: myId, allowUser: false);
+                        if (fallbackAi != null)
+                            t.AddParticipant(fallbackAi.Id);
+                    }
+                }
+            }
+
+            if (changed)
+                LifeStateStore.Save();
+        }
+
         private static void OnCheckEventsPostfix()
         {
             try
@@ -400,6 +541,7 @@ namespace EM.MatchCenterAndLife
 
             // Finish remaining AI-only morning matches of this online tournament so the stage can advance to the afternoon round.
             var engine = MatchesEngine.Instance;
+            if (engine == null) return;
             for (int i = 0; i < todayMatches.Count; i++)
             {
                 var m = todayMatches.get_Item(i);
@@ -525,19 +667,26 @@ namespace EM.MatchCenterAndLife
                 if (st.ActiveClosedQualifiers.Count(q => !q.Completed) >= 2)
                     break;
 
-                st.ProcessedQualifierTourneyIds.Add(t.Id);
-
                 var contenders = SelectClosedQualifierTeams(t, myId);
                 if (contenders.Count < 4)
                 {
+                    st.ProcessedQualifierTourneyIds.Add(t.Id);
                     LifeStateStore.Save();
                     continue;
                 }
 
-                // Seed 1 vs 4, 2 vs 3 (BO3 online qualifier).
+                // Seed 1 vs 4, 2 vs 3 (BO3 online qualifier). Roll back atomically if either match fails to create.
                 var m1 = CreateQualifierMatch(contenders[0], contenders[3], t);
-                var m2 = CreateQualifierMatch(contenders[1], contenders[2], t);
-                if (m1 == null || m2 == null) continue;
+                var m2 = m1 != null ? CreateQualifierMatch(contenders[1], contenders[2], t) : null;
+                if (m1 == null || m2 == null)
+                {
+                    RollbackQualifierMatch(m1);
+                    RollbackQualifierMatch(m2);
+                    MatchCenterPlugin.LogSource?.LogWarning($"[HullMatchCenter] Closed qualifier creation failed for {t.Name}; rolled back partial matches.");
+                    continue;
+                }
+
+                st.ProcessedQualifierTourneyIds.Add(t.Id);
 
                 var rec = new ClosedQualifierRecord
                 {
@@ -620,17 +769,42 @@ namespace EM.MatchCenterAndLife
         private static DataMatch CreateQualifierMatch(DataTeam t1, DataTeam t2, DataTournament tourney)
         {
             if (t1 == null || t2 == null || tourney == null) return null;
+            DataMatch match = null;
+            bool addedToStorage = false;
             try
             {
-                var match = new DataMatch(t1, t2, tourney, TypeMatch.QUALIFICATION, SeriesType.Bo3, GlobalValues.CurrentDate);
+                match = new DataMatch(t1, t2, tourney, TypeMatch.QUALIFICATION, SeriesType.Bo3, GlobalValues.CurrentDate);
                 MatchStorage.Add(match);
+                addedToStorage = true;
                 GlobalValues.TodayMatches?.Add(match);
                 return match;
             }
             catch
             {
+                if (addedToStorage && match != null)
+                    RollbackQualifierMatch(match);
                 return null;
             }
+        }
+
+        private static void RollbackQualifierMatch(DataMatch match)
+        {
+            if (match == null) return;
+            try
+            {
+                if (GlobalValues.TodayMatches != null)
+                {
+                    for (int i = GlobalValues.TodayMatches.Count - 1; i >= 0; i--)
+                    {
+                        var m = GlobalValues.TodayMatches.get_Item(i);
+                        if (m != null && string.Equals(m.Id, match.Id, StringComparison.OrdinalIgnoreCase))
+                            GlobalValues.TodayMatches.RemoveAt(i);
+                    }
+                }
+                if (!string.IsNullOrEmpty(match.Id))
+                    MatchStorage.Remove(match.Id);
+            }
+            catch { }
         }
 
         private static void AdvanceActiveClosedQualifiers(bool allowSameDayFinal)
@@ -692,13 +866,21 @@ namespace EM.MatchCenterAndLife
                 string winnerId = fm.WinnerId;
                 string loserId = fm.LosserId;
                 q.WinnerTeamId = winnerId ?? "";
-                q.Completed = true;
-                dirty = true;
 
                 try { tourney.RemoveParticipant(loserId); } catch { }
                 if (!string.IsNullOrEmpty(winnerId))
                 {
-                    PromoteQualifierWinnerIntoMainEvent(tourney, winnerId);
+                    bool promoted = PromoteQualifierWinnerIntoMainEvent(tourney, winnerId);
+                    if (!promoted)
+                    {
+                        MatchCenterPlugin.LogSource?.LogWarning(
+                            $"[HullMatchCenter] Failed promoting qualifier winner '{winnerId}' into {tourney.Name}; keeping qualifier open for retry.");
+                        continue;
+                    }
+
+                    q.Completed = true;
+                    dirty = true;
+
                     var winTeam = SafeGetTeam(winnerId);
                     string winName = winTeam?.Name ?? winnerId;
                     LifeStateStore.AppendLog("预选赛晋级", $"{winName} 夺得 {tourney.Name} 封闭预选赛冠军，晋级正赛！");
@@ -710,30 +892,50 @@ namespace EM.MatchCenterAndLife
                             $"贵俱乐部在 {tourney.Name} 封闭预选赛决赛中力克强敌夺冠，已正式进入正赛参赛名单！\n\n请做好赛前备战与战术准备。");
                     }
                 }
+                else
+                {
+                    q.Completed = true;
+                    dirty = true;
+                }
             }
 
             if (dirty) LifeStateStore.Save();
         }
 
-        private static void PromoteQualifierWinnerIntoMainEvent(DataTournament mainEvent, string winnerId)
+        private static bool PromoteQualifierWinnerIntoMainEvent(DataTournament mainEvent, string winnerId)
         {
-            if (mainEvent == null || string.IsNullOrEmpty(winnerId)) return;
+            if (mainEvent == null || string.IsNullOrEmpty(winnerId)) return false;
+            string dropId = null;
             try
             {
                 if (mainEvent.Participants != null && mainEvent.Participants.ContainsKey(winnerId))
-                    return;
+                    return true;
 
                 int targetCount = mainEvent.ParticipantCountTarget;
                 if (targetCount > 0 && mainEvent.Participants != null && mainEvent.Participants.Count >= targetCount)
                 {
-                    string dropId = FindLowestRankedAiParticipant(mainEvent);
+                    dropId = FindLowestRankedAiParticipant(mainEvent);
                     if (!string.IsNullOrEmpty(dropId))
                         mainEvent.RemoveParticipant(dropId);
                 }
 
                 mainEvent.AddParticipant(winnerId);
+                bool verified = mainEvent.Participants != null && mainEvent.Participants.ContainsKey(winnerId);
+                if (!verified && !string.IsNullOrEmpty(dropId))
+                {
+                    try { mainEvent.AddParticipant(dropId); } catch { }
+                }
+                return verified;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                MatchCenterPlugin.LogSource?.LogWarning($"[HullMatchCenter] PromoteQualifierWinnerIntoMainEvent error: {ex.Message}");
+                if (!string.IsNullOrEmpty(dropId))
+                {
+                    try { mainEvent.AddParticipant(dropId); } catch { }
+                }
+                return false;
+            }
         }
 
         // =====================================================================
@@ -835,6 +1037,18 @@ namespace EM.MatchCenterAndLife
             }
         }
 
+        // Vanilla TournamentType enum order is T1=0, T2=1, Major=2, T3=3, T4=4 (not prestige order).
+        // Map explicitly so smaller number = higher prestige.
+        private static int GetTierPrestigeRank(TournamentType tier) => tier switch
+        {
+            TournamentType.Major => 0,
+            TournamentType.T1 => 1,
+            TournamentType.T2 => 2,
+            TournamentType.T3 => 3,
+            TournamentType.T4 => 4,
+            _ => 5
+        };
+
         private static bool TryFindWithdrawingAiTeam(DataTournament tourney, out string withdrawId, out string reason)
         {
             withdrawId = null;
@@ -854,7 +1068,7 @@ namespace EM.MatchCenterAndLife
                     var other = active[j];
                     if (other == null || other.Id == tourney.Id || !other.IsLan) continue;
                     if (other.State == TournamentState.Finished) continue;
-                    if ((int)other.Tier >= (int)tourney.Tier) continue; // lower enum value = higher tier (Major=0, T1=1...)
+                    if (GetTierPrestigeRank(other.Tier) >= GetTierPrestigeRank(tourney.Tier)) continue;
                     if (!IsTeamInTournament(other, tid)) continue;
                     if (!DatesOverlap(tourney, other)) continue;
 
@@ -881,7 +1095,7 @@ namespace EM.MatchCenterAndLife
             // Priority 3: Realistic 10% visa / travel withdrawal on non-Major LANs.
             if (tourney.IsLan && tourney.Tier != TournamentType.Major && participantIds.Count >= 8)
             {
-                int hash = Math.Abs((tourney.Id ?? "").GetHashCode());
+                int hash = (tourney.Id ?? "").GetHashCode() & 0x7FFFFFFF;
                 if (hash % 10 == 0)
                 {
                     string pick = FindLowestRankedAiParticipant(tourney);
@@ -915,14 +1129,18 @@ namespace EM.MatchCenterAndLife
                 st.UserWithdrawnTourneyIds.Add(t.Id);
 
                 var rep = FindBestVrsReplacement(t, excludeTeamId: myId, allowUser: false);
-                string repName = "候补战队";
+                string msg;
                 if (rep != null)
                 {
                     t.AddParticipant(rep.Id);
-                    repName = rep.Name ?? rep.Id;
+                    string repName = rep.Name ?? rep.Id;
+                    msg = $"已正式退出 {t.Name}，席位由 {repName} 按 VRS 顺位递补。";
+                }
+                else
+                {
+                    msg = $"已正式退出 {t.Name}，空出名额交由赛事组委会另行统筹。";
                 }
 
-                string msg = $"已正式退出 {t.Name}，席位由 {repName} 按 VRS 顺位递补。";
                 LifeStateStore.AppendLog("主动退赛", msg);
                 SendOrganizerEmail(t, $"[退赛确认] 已退出 {t.Name}", msg + "\n\n本次退赛不扣除已有 VRS 积分，可腾出赛程专注更重要赛事或直播调整状态。");
                 return (true, msg);
@@ -949,20 +1167,39 @@ namespace EM.MatchCenterAndLife
                 LifeStateStore.Save();
                 return (false, "该赛事已开赛，递补窗口关闭。");
             }
+            var myTeam = SafeGetTeam(myId);
+            if (myTeam == null || !HasFiveFieldablePlayers(myTeam))
+                return (false, "主力阵容不足 5 名可出战选手，无法接受递补。");
+            if (IsTeamInTournament(t, myId))
+            {
+                st.PendingReplacementOffers.Remove(offer);
+                LifeStateStore.Save();
+                return (true, $"本队已在 {t.Name} 参赛名单中。");
+            }
+            if (HasSameOrgParticipant(t, myTeam))
+                return (false, "同俱乐部其他梯队已报名该赛事，无法重复参赛。");
             if (!CanTeamEnterEvent(myId, t, out string reason))
                 return (false, $"无法接受递补：{reason}");
 
+            string droppedId = null;
             try
             {
                 int targetCount = t.ParticipantCountTarget;
                 if (targetCount > 0 && t.Participants != null && t.Participants.Count >= targetCount)
                 {
-                    string dropId = FindLowestRankedAiParticipant(t);
-                    if (!string.IsNullOrEmpty(dropId))
-                        t.RemoveParticipant(dropId);
+                    droppedId = FindLowestRankedAiParticipant(t);
+                    if (!string.IsNullOrEmpty(droppedId))
+                        t.RemoveParticipant(droppedId);
                 }
 
                 t.AddParticipant(myId);
+                if (!IsTeamInTournament(t, myId))
+                {
+                    if (!string.IsNullOrEmpty(droppedId))
+                        try { t.AddParticipant(droppedId); } catch { }
+                    return (false, "原版赛事报名校验未通过，未能加入参赛名单。");
+                }
+
                 st.PendingReplacementOffers.Remove(offer);
                 string msg = $"已接受 VRS 递补邀请，正式加入 {t.Name} 参赛名单！";
                 LifeStateStore.AppendLog("接受递补", msg);
@@ -970,6 +1207,8 @@ namespace EM.MatchCenterAndLife
             }
             catch (Exception ex)
             {
+                if (!string.IsNullOrEmpty(droppedId) && !IsTeamInTournament(t, droppedId))
+                    try { t.AddParticipant(droppedId); } catch { }
                 return (false, "递补加入失败：" + ex.Message);
             }
         }

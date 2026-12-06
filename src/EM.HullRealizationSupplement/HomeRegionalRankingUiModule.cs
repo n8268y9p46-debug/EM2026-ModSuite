@@ -583,7 +583,7 @@ namespace EM.HullRealizationSupplement
                     _ => VrsRegion.Asia
                 };
 
-                var snap = MajorAndTorInvitationEngine.BuildRegionalSnapshot();
+                var snap = MajorAndTorInvitationEngine.GetCachedRegionalSnapshot();
                 UpdateRegionalDeltaMemory(snap);
                 var regList = snap.ByRegion[region];
 

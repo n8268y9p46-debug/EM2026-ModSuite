@@ -1,0 +1,1356 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using UnityEngine;
+
+namespace EM.MatchCenterAndLife
+{
+    internal enum AiRole
+    {
+        Audience = 0,
+        PlayerVoice = 1,
+        PressConference = 2,
+        Board = 3
+    }
+
+    internal sealed class AiConsequences
+    {
+        public string Verdict = "mixed";
+        public int PrDelta;
+        public int BudgetDelta;
+        public int MoraleDelta;
+        public int FormDelta;
+        public int BoardTrustDelta;
+        public int ViewerDelta;
+        public List<string> Tags = new();
+    }
+
+    internal sealed class AiNarrative
+    {
+        public string Headline = "";
+        public string Speaker = "";
+        public string Body = "";
+        public string FollowUp = "";
+        public List<string> Danmaku = new();
+    }
+
+    internal sealed class AiDecisionResult
+    {
+        public AiRole Role;
+        public bool IsAiGenerated;
+        public string ErrorMessage = "";
+        public AiConsequences Consequences = new();
+        public AiNarrative Narrative = new();
+        public string AppliedDeltaSummary = "";
+    }
+
+    internal static class AiEcosystemEngine
+    {
+        private sealed class LocalAiQuotaState
+        {
+            public string RealDate { get; set; } = "";
+            public int AutoCallsToday { get; set; }
+        }
+
+        private static readonly HttpClient _http = new()
+        {
+            Timeout = TimeSpan.FromSeconds(30.0)
+        };
+
+        private static readonly ConcurrentQueue<Action> _mainThreadQueue = new();
+        private static int _activeRequests;
+        private static bool _quotaLoaded;
+        private static LocalAiQuotaState _localQuota = new();
+
+        private static string LocalQuotaPath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "AppData", "LocalLow", "NeuronaGames", "EsportsManager", "HullMatchCenterLife", "local_ai_quota.json");
+
+        public static bool IsBusy => _activeRequests > 0;
+        public static string LastGlobalStatus { get; private set; } = "就绪";
+
+        public static bool IsEndpointConfigured =>
+            !string.IsNullOrWhiteSpace(MatchCenterConfig.TalkAiBaseUrl?.Value) &&
+            !string.IsNullOrWhiteSpace(MatchCenterConfig.TalkAiModel?.Value);
+
+        private static void EnsureLocalQuotaLoaded()
+        {
+            if (_quotaLoaded) return;
+            _quotaLoaded = true;
+
+            string primaryPath = LocalQuotaPath;
+            try
+            {
+                if (File.Exists(primaryPath))
+                {
+                    var fromPrimary = JsonSerializer.Deserialize<LocalAiQuotaState>(File.ReadAllText(primaryPath, Encoding.UTF8));
+                    if (fromPrimary != null)
+                    {
+                        _localQuota = fromPrimary;
+                        return;
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                string bakPath = primaryPath + ".bak";
+                if (File.Exists(bakPath))
+                {
+                    var fromBak = JsonSerializer.Deserialize<LocalAiQuotaState>(File.ReadAllText(bakPath, Encoding.UTF8));
+                    if (fromBak != null)
+                    {
+                        _localQuota = fromBak;
+                        SaveLocalQuota();
+                        return;
+                    }
+                }
+            }
+            catch { }
+
+            _localQuota = new LocalAiQuotaState();
+        }
+
+        private static void SaveLocalQuota()
+        {
+            try
+            {
+                string localQuotaPath = LocalQuotaPath;
+                string dir = Path.GetDirectoryName(localQuotaPath);
+                if (!string.IsNullOrEmpty(dir))
+                    Directory.CreateDirectory(dir);
+
+                string tmp = localQuotaPath + ".tmp";
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    JsonSerializer.Serialize(fs, _localQuota, new JsonSerializerOptions { WriteIndented = true });
+                    fs.Flush(flushToDisk: true);
+                }
+
+                if (File.Exists(localQuotaPath))
+                    File.Replace(tmp, localQuotaPath, localQuotaPath + ".bak");
+                else
+                    File.Move(tmp, localQuotaPath);
+            }
+            catch { }
+        }
+
+        public static string GetImmersionLabel(int level) => Math.Clamp(level, 0, 3) switch
+        {
+            0 => "0 级 · 关闭 AI（纯本地模拟）",
+            1 => "1 级 · 手动核心（点选时调用）",
+            2 => "2 级 · 半自动（+比赛/开箱高光弹幕）",
+            _ => "3 级 · 全生态 AI 导演（全角色接入）"
+        };
+
+        public static string GetRoleDisplayName(AiRole role) => role switch
+        {
+            AiRole.Audience => "AI 观众与弹幕",
+            AiRole.PlayerVoice => "AI 选手发言",
+            AiRole.PressConference => "AI 记者与发布会",
+            AiRole.Board => "AI 俱乐部董事会",
+            _ => "AI"
+        };
+
+        public static bool IsRoleToggleEnabled(AiRole role) => role switch
+        {
+            AiRole.Audience => MatchCenterConfig.AiRoleAudience?.Value ?? true,
+            AiRole.PlayerVoice => MatchCenterConfig.AiRolePlayerVoice?.Value ?? true,
+            AiRole.PressConference => MatchCenterConfig.AiRolePressConference?.Value ?? true,
+            AiRole.Board => MatchCenterConfig.AiRoleBoard?.Value ?? true,
+            _ => false
+        };
+
+        public static int GetAutoCallsRemainingToday()
+        {
+            EnsureLocalQuotaLoaded();
+            string today = DateTime.Now.ToString("yyyy-MM-dd");
+            if (!string.Equals(_localQuota.RealDate, today, StringComparison.Ordinal))
+            {
+                _localQuota.RealDate = today;
+                _localQuota.AutoCallsToday = 0;
+            }
+            int cap = Math.Clamp(MatchCenterConfig.AiMaxAutoCallsPerDay?.Value ?? 16, 0, 200);
+            return Math.Max(0, cap - _localQuota.AutoCallsToday);
+        }
+
+        public static bool CanUseAi(AiRole role, bool isAutoTrigger)
+        {
+            if (!IsEndpointConfigured) return false;
+            if (!MatchCenterConfig.TryGetPlainTalkAiApiKey(out _, out bool needsReentry) && needsReentry)
+                return false;
+
+            int level = Math.Clamp(MatchCenterConfig.AiImmersionLevel?.Value ?? 1, 0, 3);
+            if (level <= 0) return false;
+            if (!IsRoleToggleEnabled(role)) return false;
+
+            if (isAutoTrigger)
+            {
+                if (level < 2) return false;
+                if (GetAutoCallsRemainingToday() <= 0) return false;
+            }
+            return true;
+        }
+
+        private static void ConsumeAutoCallQuota()
+        {
+            EnsureLocalQuotaLoaded();
+            string today = DateTime.Now.ToString("yyyy-MM-dd");
+            if (!string.Equals(_localQuota.RealDate, today, StringComparison.Ordinal))
+            {
+                _localQuota.RealDate = today;
+                _localQuota.AutoCallsToday = 0;
+            }
+            _localQuota.AutoCallsToday++;
+            SaveLocalQuota();
+        }
+
+        public static void QueueMainThread(Action action)
+        {
+            if (action != null) _mainThreadQueue.Enqueue(action);
+        }
+
+        public static void PumpCallbacks()
+        {
+            int count = 0;
+            while (count < 8 && _mainThreadQueue.TryDequeue(out var callback))
+            {
+                count++;
+                try
+                {
+                    callback?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    MatchCenterPlugin.LogSource?.LogWarning($"[HullMatchCenter] AI callback error: {ex.Message}");
+                }
+            }
+        }
+
+        public static string FormatPlayerFactLine(DataPlayer p, bool? isStarterOverride = null)
+        {
+            if (p == null) return "";
+            float morale = 0f, fitness = 0f;
+            try { morale = p.Attributes.GetValue(AttributeType.Morale); } catch { }
+            try { fitness = p.Attributes.GetValue(AttributeType.Fitness); } catch { }
+
+            bool onBench = false;
+            try
+            {
+                var team = GlobalValues.DataTeam;
+                onBench = isStarterOverride.HasValue ? !isStarterOverride.Value : (team != null && DataPlayer.IsOnBench(team, p));
+            }
+            catch { }
+            string rosterPos = onBench
+                ? (p.BenchRestlessnessWeeks > 0 ? $"替补席(已坐板凳{p.BenchRestlessnessWeeks}周)" : "替补席")
+                : "主力首发";
+
+            string roleStr = "";
+            try { roleStr = !string.IsNullOrWhiteSpace(p.RawRole) ? p.RawRole : p.MainRole.ToString(); } catch { }
+            string rolePart = string.IsNullOrWhiteSpace(roleStr) ? "" : $", 位置={roleStr}";
+
+            string contractPart = "";
+            try
+            {
+                if (p.Contract != null)
+                {
+                    var exp = p.Contract.EndDate;
+                    if (exp.Year >= 2000)
+                    {
+                        var today = LifeStateStore.GetGameDate();
+                        int daysLeft = (new DateTime(exp.Year, exp.Month, exp.Day) - today.Date).Days;
+                        contractPart = $", 合同至{exp.Year}-{exp.Month:D2}-{exp.Day:D2}" + (daysLeft <= 90 ? "(即将到期)" : "");
+                    }
+                    if (!string.IsNullOrWhiteSpace(p.Contract.LoanParentTeamId))
+                    {
+                        string parentClub = DataTeams.Get(p.Contract.LoanParentTeamId)?.Name ?? p.Contract.LoanParentTeamId;
+                        contractPart += $", 租借自{parentClub}";
+                        if (p.Contract.LoanParentMonthsRemaining > 0)
+                            contractPart += $"(剩{p.Contract.LoanParentMonthsRemaining}个月)";
+                    }
+                }
+            }
+            catch { }
+
+            var flags = new List<string>();
+            if (p.IsIGL) flags.Add("IGL指挥");
+            if (p.WantsTransfer)
+            {
+                string r = "";
+                try { r = p.WantsTransferReason.ToString(); } catch { }
+                flags.Add(string.IsNullOrWhiteSpace(r) ? "有离队意愿" : $"有离队意愿({r})");
+            }
+            if (p.WageDemandPending) flags.Add("有加薪诉求");
+            if (p.WillRetire) flags.Add("已宣布将退役");
+            string flagPart = flags.Count > 0 ? ", 状态标签=[" + string.Join("/", flags) + "]" : "";
+
+            int age = 0, salary = 0, cost = 0;
+            try { age = p.Age; } catch { }
+            try { salary = p.Salary; } catch { }
+            try { cost = p.TransferCost; } catch { }
+
+            return $"{p.Nick}[{rosterPos}{rolePart}, {age}岁]: 评分 {p.Rating:0.0}, Form {p.Form}, PR {p._prRating}, 士气 {morale:0.0}, 体能 {fitness:0.0}, 薪资 ${salary:N0}, 参考身价 ${cost:N0}{contractPart}{flagPart}";
+        }
+
+        public static string FormatMvpWithSide(DataMatch match, string myTeamId)
+        {
+            if (match == null || string.IsNullOrEmpty(match.MVPId)) return "";
+            try
+            {
+                var mvp = DataPlayers.Get(match.MVPId);
+                if (mvp == null || string.IsNullOrWhiteSpace(mvp.Nick)) return "";
+                bool isOurs = !string.IsNullOrEmpty(myTeamId) &&
+                              string.Equals(mvp.TeamId, myTeamId, StringComparison.OrdinalIgnoreCase);
+                return $"{mvp.Nick}({(isOurs ? "我方队员" : "对手队员")})";
+            }
+            catch { return ""; }
+        }
+
+        public static string BuildOpponentBrief(string oppTeamId)
+        {
+            if (string.IsNullOrWhiteSpace(oppTeamId)) return "";
+            try
+            {
+                var opp = DataTeams.Get(oppTeamId);
+                if (opp == null) return "";
+                int rank = GetUserVrsRank(oppTeamId, out float ers);
+                var starNicks = new List<string>();
+                if (opp.MainSquad != null)
+                {
+                    var starters = new List<DataPlayer>();
+                    for (int i = 0; i < opp.MainSquad.Count; i++)
+                    {
+                        var p = DataPlayers.Get(opp.MainSquad.get_Item(i));
+                        if (p != null) starters.Add(p);
+                    }
+                    starters.Sort((a, b) => b.Rating.CompareTo(a.Rating));
+                    for (int i = 0; i < Math.Min(3, starters.Count); i++)
+                        starNicks.Add($"{starters[i].Nick}({starters[i].Rating:0.0})");
+                }
+                string roster = starNicks.Count > 0 ? $"，主力核心: {string.Join("/", starNicks)}" : "";
+                return $"{opp.Name}（对手，VRS 世界 #{rank} / {ers:0}分{roster}）";
+            }
+            catch { return ""; }
+        }
+
+        private static string GetTourneyTag(DataMatch m)
+        {
+            if (m == null) return "职业赛事";
+            try
+            {
+                var tour = DataTournaments.Get(m.TournamentId);
+                if (tour != null)
+                    return $"{tour.Name}[{tour.Tier}/{(tour.IsLan ? "线下LAN" : "线上")}]";
+            }
+            catch { }
+            return GetTourneyName(m);
+        }
+
+        public static string BuildLiveClubContextSnapshot(DataPlayer focusPlayer = null)
+        {
+            var sb = new StringBuilder();
+            try
+            {
+                var team = GlobalValues.DataTeam;
+                var st = LifeStateStore.Current;
+                var gameDate = LifeStateStore.GetGameDate();
+                string myId = team?.Id ?? GlobalValues.TeamId ?? "";
+                string myClub = team?.Name ?? "本队";
+                sb.AppendLine($"当前日期: {gameDate:yyyy-MM-dd}");
+
+                if (team != null)
+                {
+                    int rank = GetUserVrsRank(team.Id, out float ers);
+                    sb.AppendLine($"玩家俱乐部（我方/本队）: {myClub} (VRS 世界排名 #{rank}, VRS 积分 {ers:0})");
+                    sb.AppendLine($"我方运营预算: ${team.OperationalBudget:N0} | 我方转会预算: ${team.TransferBudget:N0} | 我方奖杯数: {team.TrophyCount}");
+                }
+
+                sb.AppendLine($"董事会信任度: {st.BoardTrust}/100 | 当前董事会要求: {st.ActiveBoardDirective}");
+
+                var starterSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                try
+                {
+                    if (team?.MainSquad != null)
+                        for (int i = 0; i < team.MainSquad.Count; i++)
+                            starterSet.Add(team.MainSquad.get_Item(i) ?? "");
+                }
+                catch { }
+
+                var userPlayers = ProLifeEngine.GetUserPlayers();
+                if (userPlayers.Count > 0)
+                {
+                    sb.AppendLine($"我方 {myClub} 现役球员名单（严格区分主力首发与替补席）:");
+                    for (int i = 0; i < userPlayers.Count; i++)
+                    {
+                        var p = userPlayers[i];
+                        if (p == null) continue;
+                        bool isStarter = starterSet.Count > 0 && starterSet.Contains(p.Id ?? "");
+                        sb.AppendLine("- " + FormatPlayerFactLine(p, starterSet.Count > 0 ? isStarter : (bool?)null));
+                    }
+                }
+
+                if (focusPlayer != null)
+                {
+                    bool isStarter = starterSet.Count > 0 && starterSet.Contains(focusPlayer.Id ?? "");
+                    sb.AppendLine("当前焦点选手（我方队员）: " + FormatPlayerFactLine(focusPlayer, starterSet.Count > 0 ? isStarter : (bool?)null));
+                }
+
+                var (wins, losses, summary) = ProLifeEngine.SummarizeRecentOfficialForm();
+                sb.AppendLine($"我方近期正赛战绩: {wins}胜 {losses}负 ({summary})");
+
+                var lastMatch = FindLastFinishedUserMatch();
+                if (lastMatch != null)
+                {
+                    string opp = GetOpponentName(lastMatch);
+                    string tour = GetTourneyTag(lastMatch);
+                    bool weT1 = lastMatch.Team1Id == myId;
+                    int us = weT1 ? lastMatch.Team1Score : lastMatch.Team2Score;
+                    int them = weT1 ? lastMatch.Team2Score : lastMatch.Team1Score;
+                    string mvpInfo = FormatMvpWithSide(lastMatch, myId);
+                    string mvpPart = string.IsNullOrEmpty(mvpInfo) ? "" : $"，本场MVP: {mvpInfo}";
+                    sb.AppendLine($"最近完赛正赛: {tour} | 我方 {myClub} {us}:{them} 对手 {opp}（{(us >= them ? "我方获胜" : "我方落败")}{mvpPart}）");
+                }
+
+                var nextMatch = ProLifeEngine.FindNextUpcomingUserMatch();
+                if (nextMatch != null)
+                {
+                    string oppId = nextMatch.Team1Id == myId ? nextMatch.Team2Id : nextMatch.Team1Id;
+                    string oppBrief = BuildOpponentBrief(oppId);
+                    if (string.IsNullOrEmpty(oppBrief)) oppBrief = GetOpponentName(nextMatch);
+                    string tour = GetTourneyTag(nextMatch);
+                    sb.AppendLine($"下一场正赛: {tour} ({nextMatch.SeriesType}) | 我方 {myClub} 对阵 {oppBrief}（日期 {nextMatch.Date.Year}-{nextMatch.Date.Month:D2}-{nextMatch.Date.Day:D2}）");
+                }
+
+                AppendRecentMatchContext(sb);
+                AppendActivityContext(sb, st);
+
+                string customLore = (MatchCenterConfig.AiCustomClubLore?.Value ?? "").Trim();
+                if (!string.IsNullOrEmpty(customLore))
+                    sb.AppendLine($"玩家自定义俱乐部人设补充: {customLore}");
+            }
+            catch { }
+            return sb.ToString().Trim();
+        }
+
+        private static List<DataMatch> CollectRecentUserMatches(int daysBack, int maxCount)
+        {
+            var result = new List<DataMatch>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string myId = GlobalValues.TeamId ?? "";
+            if (string.IsNullOrEmpty(myId)) return result;
+
+            try
+            {
+                DateTime today = LifeStateStore.GetGameDate();
+                DateTime startDay = today.AddDays(-Math.Max(1, daysBack));
+                var start = new Il2CppSystem.DateTime(startDay.Year, startDay.Month, startDay.Day);
+                var end = new Il2CppSystem.DateTime(today.Year, today.Month, today.Day);
+                var byDate = MatchStorage.GetByDateRange(start, end, (Il2CppSystem.Predicate<DataMatch>)null);
+                if (byDate != null)
+                {
+                    for (int i = 0; i < byDate.Count; i++)
+                    {
+                        var m = byDate.get_Item(i);
+                        if (m == null || !m.IsMatchOver || m.Type == TypeMatch.TRAINING) continue;
+                        if (m.Team1Id != myId && m.Team2Id != myId) continue;
+                        if (string.IsNullOrEmpty(m.Id) || !seen.Add(m.Id)) continue;
+                        result.Add(m);
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                var todayMatches = GlobalValues.TodayMatches;
+                if (todayMatches != null)
+                {
+                    for (int i = 0; i < todayMatches.Count; i++)
+                    {
+                        var m = todayMatches.get_Item(i);
+                        if (m == null || !m.IsMatchOver || m.Type == TypeMatch.TRAINING) continue;
+                        if (m.Team1Id != myId && m.Team2Id != myId) continue;
+                        if (string.IsNullOrEmpty(m.Id) || !seen.Add(m.Id)) continue;
+                        result.Add(m);
+                    }
+                }
+            }
+            catch { }
+
+            try { result.Sort((a, b) => b.Date.Ticks.CompareTo(a.Date.Ticks)); } catch { }
+            if (result.Count > maxCount) result.RemoveRange(maxCount, result.Count - maxCount);
+            return result;
+        }
+
+        private static void AppendRecentMatchContext(StringBuilder sb)
+        {
+            if (sb == null) return;
+            try
+            {
+                string myId = GlobalValues.TeamId ?? "";
+                string myClub = GlobalValues.DataTeam?.Name ?? "本队";
+                var recent = CollectRecentUserMatches(180, 12);
+                if (recent.Count > 0)
+                {
+                    sb.AppendLine("我方最近正赛记录（按时间从近到远，前数为我方得分、后数为对手得分）:");
+                    for (int i = 0; i < Math.Min(recent.Count, 6); i++)
+                    {
+                        var m = recent[i];
+                        bool weT1 = m.Team1Id == myId;
+                        int us = weT1 ? m.Team1Score : m.Team2Score;
+                        int them = weT1 ? m.Team2Score : m.Team1Score;
+                        string mvp = FormatMvpWithSide(m, myId);
+                        string mvpPart = string.IsNullOrEmpty(mvp) ? "" : $", MVP:{mvp}";
+                        sb.AppendLine($"- {m.Date.Year}-{m.Date.Month:D2}-{m.Date.Day:D2} {GetTourneyTag(m)} | {myClub} {us}:{them} {GetOpponentName(m)} ({(us >= them ? "我方胜" : "我方负")}{mvpPart})");
+                    }
+                }
+
+                var next = ProLifeEngine.FindNextUpcomingUserMatch();
+                if (next != null)
+                {
+                    string oppId = next.Team1Id == myId ? next.Team2Id : next.Team1Id;
+                    int shown = 0;
+                    sb.AppendLine($"我方与下一对手 {GetOpponentName(next)} 的近期交手记录:");
+                    for (int i = 0; i < recent.Count && shown < 4; i++)
+                    {
+                        var m = recent[i];
+                        string otherId = m.Team1Id == myId ? m.Team2Id : m.Team1Id;
+                        if (!string.Equals(otherId, oppId, StringComparison.OrdinalIgnoreCase)) continue;
+                        bool weT1 = m.Team1Id == myId;
+                        int us = weT1 ? m.Team1Score : m.Team2Score;
+                        int them = weT1 ? m.Team2Score : m.Team1Score;
+                        sb.AppendLine($"- {m.Date.Year}-{m.Date.Month:D2}-{m.Date.Day:D2} {GetTourneyTag(m)} | {myClub} {us}:{them} {GetOpponentName(next)} ({(us >= them ? "我方胜" : "我方负")})");
+                        shown++;
+                    }
+                    if (shown == 0)
+                        sb.AppendLine("- 近半年无近期交手记录，只能参考双方近期状态与排名。");
+                }
+            }
+            catch { }
+        }
+
+        private static void AppendActivityContext(StringBuilder sb, LifeSaveState st)
+        {
+            if (sb == null || st == null) return;
+            try
+            {
+                // LifeStateStore.AppendLog uses Insert(0, ...), so index 0 is the MOST RECENT entry!
+                if (st.Logs != null && st.Logs.Count > 0)
+                {
+                    sb.AppendLine("近期俱乐部活动/场外事件（按时间从新到旧）:");
+                    int shown = 0;
+                    for (int i = 0; i < st.Logs.Count && shown < 8; i++)
+                    {
+                        var log = st.Logs[i];
+                        if (log == null || string.IsNullOrWhiteSpace(log.Summary)) continue;
+                        sb.AppendLine($"- {log.Date} [{log.Category}] {Truncate(log.Summary, 140)}");
+                        shown++;
+                    }
+                }
+
+                if (st.PressHistory != null && st.PressHistory.Count > 0)
+                {
+                    sb.AppendLine("最近发布会记录:");
+                    for (int i = 0; i < Math.Min(3, st.PressHistory.Count); i++)
+                    {
+                        var rec = st.PressHistory[i];
+                        if (rec != null)
+                            sb.AppendLine($"- {rec.Date} [{rec.Phase}] {rec.Headline}：{Truncate(rec.Summary, 120)}");
+                    }
+                }
+
+                if (st.BoardHistory != null && st.BoardHistory.Count > 0)
+                {
+                    sb.AppendLine("最近董事会记录:");
+                    for (int i = 0; i < Math.Min(3, st.BoardHistory.Count); i++)
+                    {
+                        var rec = st.BoardHistory[i];
+                        if (rec != null)
+                            sb.AppendLine($"- {rec.Date} {rec.Agenda}：{Truncate(rec.Minutes, 120)}");
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public static string BuildPresetSystemPrompt(AiRole role)
+        {
+            string roleIntro;
+            string bounds;
+            switch (role)
+            {
+                case AiRole.Board:
+                    roleIntro = "你是《Esports Manager 2026》中玩家所在 CS2 电竞俱乐部的【董事会主席与投资人代表】。\n你的职责是结合俱乐部真实的 VRS 排名、战绩、奖杯、运营预算、商业热度与当前董事会信任度，审慎评估经理的提案或汇报，做出赏罚分明、符合电竞俱乐部商业逻辑的裁决。";
+                    bounds = "- pr_delta: -4 到 +4（对外公关影响）\n- budget_delta: -5000 到 +35000（单位美元；仅当战绩/商业理由充分且信任度高时批复正额补贴，理由空洞或盲目要钱可驳回给 0 或小额削减）\n- morale_delta: -4 到 +4（董事会态度对全队士气的影响）\n- form_delta: 0\n- board_trust_delta: -12 到 +12（信任度变动）\n- viewer_delta: 0\n- follow_up 必须写成一句简明具体的「下阶段董事会新指令」";
+                    break;
+                case AiRole.PressConference:
+                    roleIntro = "你是《Esports Manager 2026》CS2 职业电竞圈的【资深媒体记者与舆论评审团】（融合 HLTV、完美电竞与社区毒舌媒体视角）。\n玩家作为战队经理刚刚在新闻发布会上回答了记者提问。你需要结合真实比赛与事件背景，判断这番回答会在粉丝、媒体、更衣室和俱乐部高层引发什么连锁后果，然后再以媒体报道+记者追问+社区热评的方式将其合理化。";
+                    bounds = "- pr_delta: -8 到 +10（金句/得体/霸气且有底气加 PR；甩锅/傲慢失言/打脸扣 PR，黑红也可配负士气）\n- budget_delta: -1500 到 +6000（赞助商曝光奖金或失言公关费）\n- morale_delta: -5 到 +5（公开力挺保护队员涨士气，公开批评甩锅掉士气）\n- form_delta: -3 到 +3（战前打鸡血或卸压对赛场手感的小幅影响）\n- board_trust_delta: -7 到 +7（职业发言赢高层好感，失态引发公关危机扣信任）\n- viewer_delta: -3000 到 +20000（话题讨论热度）\n- danmaku 填 4 条真实接地气的中文社区/弹幕观众评论";
+                    break;
+                case AiRole.PlayerVoice:
+                    roleIntro = "你是《Esports Manager 2026》中正在开直播或接受采访的【CS2 职业选手本人】。\n请先判断这次互动发言会带来怎样的直播效果（爆梗涨粉、暖心宠粉、或是口嗨引发小节奏），决定数值后果，再完全以该选手本人的接地气中文口吻写出 2-4 句自然回复与水友实时弹幕。";
+                    bounds = "- pr_delta: -4 到 +8\n- budget_delta: 0 到 +3200（水友打赏/火箭礼物分成）\n- morale_delta: -3 到 +4\n- form_delta: -2 到 +2\n- board_trust_delta: -2 到 +2\n- viewer_delta: -3000 到 +18000\n- danmaku 填 4 条回应你这番话的水友实时弹幕";
+                    break;
+                default:
+                    roleIntro = "你是《Esports Manager 2026》直播间与比赛转播间的【实时观众弹幕引擎】（贴近 B站/斗鱼/虎牙/完美 CS2 观赛氛围，有梗、有情绪、紧跟场上刚发生的事件）。\n请先根据当前比赛/开箱瞬间判断直播间热度与舆论走向，再写出 5 条短小精悍、各不相同、直接点名选手或局势的实时滚动弹幕（每条 6-22 字，绝不复读）。";
+                    bounds = "- pr_delta: -2 到 +4\n- budget_delta: 0 到 +1800（高光时刻观众打赏）\n- morale_delta: -1 到 +2\n- form_delta: 0\n- board_trust_delta: 0\n- viewer_delta: -3000 到 +25000\n- danmaku 必填 5 条短弹幕（纯文本，不要带 emoji 表情符号）";
+                    break;
+            }
+
+            return roleIntro + "\n\n【核心硬性规则 — 先定后果，再写文案】\n" +
+                   "1. 你必须严格仅输出一个合法 JSON 对象（禁止输出 Markdown 代码块以外的任何多余解释）。\n" +
+                   "2. JSON 中必须先生成 \"consequences\"（先决定本次事件对游戏数值的真实后果），紧接着再生成 \"narrative\"（围绕你刚才决定的后果写出完全自洽、合情合理的中文叙事文案与弹幕）。两者必须高度一致：若你给了负 PR 或负士气，文案中必须清晰体现争议或不满；若你给了高额预算或正 PR，文案必须合理化为何赢得认可！\n" +
+                   "3. 严禁修改 VRS 排位分（本系统不干预正赛 VRS）。\n" +
+                   "4. 不要在文案中使用 Emoji 表情符号（游戏字体不支持彩色 Emoji），请用纯中文、标点和数字。\n" +
+                   "5. 【视角与事实防混淆铁律】：严格区分“玩家俱乐部（我方/本队）”与“对手/对方俱乐部”、区分“卖方/出借方”与“买方/租入方”、区分“主力首发”与“替补席”、区分“我方队员 MVP”与“对手队员 MVP”；任何引用邮件正文中的“我们/我方”均属于发件方，不代表玩家俱乐部。所有排名、比分、金额与合同信息必须以输入档案为准，未提供的事实严禁编造。\n\n" +
+                   "【本角色允许的数值范围】\n" + bounds + "\n\n" +
+                   "【必须严格遵守的 JSON 结构】\n{\n" +
+                   "  \"consequences\": {\n" +
+                   "    \"verdict\": \"positive|mixed|negative|viral|controversial\",\n" +
+                   "    \"pr_delta\": 0,\n" +
+                   "    \"budget_delta\": 0,\n" +
+                   "    \"morale_delta\": 0,\n" +
+                   "    \"form_delta\": 0,\n" +
+                   "    \"board_trust_delta\": 0,\n" +
+                   "    \"viewer_delta\": 0,\n" +
+                   "    \"tags\": [\"标签1\", \"标签2\"]\n" +
+                   "  },\n" +
+                   "  \"narrative\": {\n" +
+                   "    \"headline\": \"简短有力的标题（12-26字）\",\n" +
+                   "    \"speaker\": \"发言者/媒体/角色名称\",\n" +
+                   "    \"body\": \"围绕 consequences 数值写出的沉浸式中文回应/裁决/报道（2-4句）\",\n" +
+                   "    \"follow_up\": \"一句后续追问、下阶段目标或董事会指令\",\n" +
+                   "    \"danmaku\": [\"短弹幕1\", \"短弹幕2\", \"短弹幕3\", \"短弹幕4\"]\n" +
+                   "  }\n}";
+        }
+
+        public static void RequestDecision(
+            AiRole role,
+            bool isAutoTrigger,
+            string clubContext,
+            string userScenarioPrompt,
+            Func<AiDecisionResult> localFallbackFactory,
+            Action<AiDecisionResult> onMainThreadResult,
+            Action onStaleCancelled = null)
+        {
+            if (!CanUseAi(role, isAutoTrigger))
+            {
+                var fallback = localFallbackFactory != null ? localFallbackFactory() : new AiDecisionResult { Role = role };
+                fallback.IsAiGenerated = false;
+                onMainThreadResult?.Invoke(fallback);
+                return;
+            }
+
+            CareerIdentity dispatchIdentity = LifeStateStore.GetCurrentCareerIdentity();
+            if (!MatchCenterConfig.TryGetPlainTalkAiApiKey(out string apiKey, out bool needsReentry) && needsReentry)
+            {
+                var fallback = localFallbackFactory != null ? localFallbackFactory() : new AiDecisionResult { Role = role };
+                fallback.IsAiGenerated = false;
+                fallback.ErrorMessage = "检测到电脑或系统账户变更，请重新输入 API Key。";
+                onMainThreadResult?.Invoke(fallback);
+                return;
+            }
+
+            if (isAutoTrigger)
+                ConsumeAutoCallQuota();
+
+            string baseUrl = (MatchCenterConfig.TalkAiBaseUrl?.Value ?? "").Trim().TrimEnd('/');
+            string model = (MatchCenterConfig.TalkAiModel?.Value ?? "").Trim();
+            string endpoint = baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
+                ? baseUrl
+                : baseUrl + "/chat/completions";
+            string systemPrompt = BuildPresetSystemPrompt(role);
+            string fullUserMsg = "【当前俱乐部实况档案】\n" + clubContext + "\n\n【本次待裁决事件】\n" + userScenarioPrompt;
+
+            Interlocked.Increment(ref _activeRequests);
+            LastGlobalStatus = $"正在请求 {GetRoleDisplayName(role)} ({model})...";
+
+            Task.Run(async () =>
+            {
+                AiDecisionResult parsed = null;
+                string err = null;
+                try
+                {
+                    string jsonPayload = JsonSerializer.Serialize(new
+                    {
+                        model,
+                        temperature = role == AiRole.Board ? 0.65 : 0.85,
+                        max_tokens = 8192,
+                        messages = new[]
+                        {
+                            new { role = "system", content = systemPrompt },
+                            new { role = "user", content = fullUserMsg }
+                        }
+                    });
+
+                    using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
+                    if (!string.IsNullOrEmpty(apiKey))
+                        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                    req.Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json");
+
+                    using var resp = await _http.SendAsync(req).ConfigureAwait(false);
+                    string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        err = $"HTTP {(int)resp.StatusCode}: {Truncate(body, 140)}";
+                    }
+                    else
+                    {
+                        string rawContent = ExtractChatCompletionContent(body);
+                        parsed = ParseDecisionJson(role, rawContent, out string parseErr);
+                        if (parsed == null)
+                            err = parseErr ?? "未能解析 AI 返回的 JSON 结构";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    err = "网络/接口异常: " + ex.Message;
+                }
+
+                _mainThreadQueue.Enqueue(() =>
+                {
+                    Interlocked.Decrement(ref _activeRequests);
+                    bool inValidScene = role == AiRole.Audience
+                        ? (NativeShellIntegration.IsInCareerScene() || LiveMatchDanmakuOverlay.IsInLiveSimulationScene)
+                        : NativeShellIntegration.IsInCareerScene();
+                    CareerIdentity currentIdentity = LifeStateStore.GetCurrentCareerIdentity();
+
+                    if (!inValidScene || !dispatchIdentity.Equals(currentIdentity))
+                    {
+                        MatchCenterPlugin.LogSource?.LogInfo(
+                            $"[HullMatchCenter] Dropped stale AI response for {role} (dispatched={dispatchIdentity}, current={currentIdentity}, inValidScene={inValidScene}).");
+                        onStaleCancelled?.Invoke();
+                    }
+                    else if (parsed != null)
+                    {
+                        parsed.IsAiGenerated = true;
+                        LastGlobalStatus = $"[AI] {GetRoleDisplayName(role)} 已完成裁决 ({model})";
+                        onMainThreadResult?.Invoke(parsed);
+                    }
+                    else
+                    {
+                        LastGlobalStatus = "AI 失败已回退本地模拟 (" + Truncate(err, 80) + ")";
+                        var fallback = localFallbackFactory != null ? localFallbackFactory() : new AiDecisionResult { Role = role };
+                        fallback.IsAiGenerated = false;
+                        fallback.ErrorMessage = err ?? "";
+                        onMainThreadResult?.Invoke(fallback);
+                    }
+                });
+            });
+        }
+
+        public static void RequestRawChat(
+            string systemPrompt,
+            string userPrompt,
+            int maxTokens,
+            Action<string, string> onResult,
+            double temperature = 0.85,
+            bool requireCareerScene = true)
+        {
+            if (!IsEndpointConfigured)
+            {
+                onResult?.Invoke("", "请先填写 Base URL 和 Model 名称。");
+                return;
+            }
+            if (!MatchCenterConfig.TryGetPlainTalkAiApiKey(out string apiKey, out bool keyMismatch) && keyMismatch)
+            {
+                onResult?.Invoke("", "API Key 需要重新输入。");
+                return;
+            }
+
+            CareerIdentity dispatchIdentity = LifeStateStore.GetCurrentCareerIdentity();
+            string baseUrl = (MatchCenterConfig.TalkAiBaseUrl?.Value ?? "").Trim().TrimEnd('/');
+            string model = (MatchCenterConfig.TalkAiModel?.Value ?? "").Trim();
+            string endpoint = baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
+                ? baseUrl
+                : baseUrl + "/chat/completions";
+
+            Interlocked.Increment(ref _activeRequests);
+            Task.Run(async () =>
+            {
+                string content = "";
+                string error = null;
+                try
+                {
+                    var payload = new
+                    {
+                        model,
+                        temperature = Math.Clamp(temperature, 0.0, 1.5),
+                        max_tokens = Math.Max(512, maxTokens),
+                        messages = new[]
+                        {
+                            new { role = "system", content = systemPrompt },
+                            new { role = "user", content = userPrompt }
+                        }
+                    };
+                    using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
+                    if (!string.IsNullOrEmpty(apiKey))
+                        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                    req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+                    using var resp = await _http.SendAsync(req).ConfigureAwait(false);
+                    string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (!resp.IsSuccessStatusCode)
+                        error = $"HTTP {(int)resp.StatusCode}: {Truncate(body, 140)}";
+                    else
+                        content = StripReasoningBlocks(ExtractChatCompletionContent(body));
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                }
+
+                QueueMainThread(() =>
+                {
+                    Interlocked.Decrement(ref _activeRequests);
+                    if (requireCareerScene)
+                    {
+                        if (!NativeShellIntegration.IsInCareerScene() ||
+                            !dispatchIdentity.Equals(LifeStateStore.GetCurrentCareerIdentity()))
+                        {
+                            onResult?.Invoke("", "场景或存档已切换");
+                            return;
+                        }
+                    }
+                    onResult?.Invoke(content, error);
+                });
+            });
+        }
+
+        public static void TestConnection(Action<bool, string> onResult)
+        {
+            if (!IsEndpointConfigured)
+            {
+                onResult?.Invoke(false, "请先填写 Base URL 和 Model 名称。");
+                return;
+            }
+            if (!MatchCenterConfig.TryGetPlainTalkAiApiKey(out string apiKey, out bool needsReentry) && needsReentry)
+            {
+                onResult?.Invoke(false, "检测到电脑或系统账户变更，原有 API Key 无法解密。请重新输入 API Key 后再测试。");
+                return;
+            }
+
+            string baseUrl = (MatchCenterConfig.TalkAiBaseUrl?.Value ?? "").Trim().TrimEnd('/');
+            string model = (MatchCenterConfig.TalkAiModel?.Value ?? "").Trim();
+            string endpoint = baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
+                ? baseUrl
+                : baseUrl + "/chat/completions";
+
+            Interlocked.Increment(ref _activeRequests);
+            LastGlobalStatus = "正在测试连接 " + model + "...";
+
+            Task.Run(async () =>
+            {
+                bool ok = false;
+                string msg;
+                try
+                {
+                    var payload = new
+                    {
+                        model,
+                        temperature = 0.2,
+                        max_tokens = 1024,
+                        messages = new[]
+                        {
+                            new { role = "system", content = "只回复四个字：连接成功" },
+                            new { role = "user", content = "ping" }
+                        }
+                    };
+                    using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
+                    if (!string.IsNullOrEmpty(apiKey))
+                        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                    req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+                    using var resp = await _http.SendAsync(req).ConfigureAwait(false);
+                    string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        string s = StripReasoningBlocks(ExtractChatCompletionContent(body));
+                        ok = true;
+                        msg = "连接成功！模型 " + model + " 返回：" + Truncate(string.IsNullOrWhiteSpace(s) ? "OK" : s, 40);
+                    }
+                    else
+                    {
+                        msg = $"连接失败 HTTP {(int)resp.StatusCode}：{Truncate(body, 120)}";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    msg = "连接异常：" + ex.Message;
+                }
+
+                _mainThreadQueue.Enqueue(() =>
+                {
+                    Interlocked.Decrement(ref _activeRequests);
+                    LastGlobalStatus = msg;
+                    onResult?.Invoke(ok, msg);
+                });
+            });
+        }
+
+        public static string ApplyConsequences(AiDecisionResult decision, DataPlayer focusPlayer = null, bool applyToWholeSquad = true)
+        {
+            if (decision?.Consequences == null)
+                return "无数值变动";
+
+            var c = decision.Consequences;
+            switch (decision.Role)
+            {
+                case AiRole.Board:
+                    c.PrDelta = Math.Clamp(c.PrDelta, -4, 4);
+                    c.BudgetDelta = Math.Clamp(c.BudgetDelta, -5000, 35000);
+                    c.MoraleDelta = Math.Clamp(c.MoraleDelta, -4, 4);
+                    c.FormDelta = 0;
+                    c.BoardTrustDelta = Math.Clamp(c.BoardTrustDelta, -12, 12);
+                    c.ViewerDelta = 0;
+                    break;
+                case AiRole.PressConference:
+                    c.PrDelta = Math.Clamp(c.PrDelta, -8, 10);
+                    c.BudgetDelta = Math.Clamp(c.BudgetDelta, -1500, 6000);
+                    c.MoraleDelta = Math.Clamp(c.MoraleDelta, -5, 5);
+                    c.FormDelta = Math.Clamp(c.FormDelta, -3, 3);
+                    c.BoardTrustDelta = Math.Clamp(c.BoardTrustDelta, -7, 7);
+                    c.ViewerDelta = Math.Clamp(c.ViewerDelta, -3000, 20000);
+                    break;
+                case AiRole.PlayerVoice:
+                    c.PrDelta = Math.Clamp(c.PrDelta, -4, 8);
+                    c.BudgetDelta = Math.Clamp(c.BudgetDelta, 0, 3200);
+                    c.MoraleDelta = Math.Clamp(c.MoraleDelta, -3, 4);
+                    c.FormDelta = Math.Clamp(c.FormDelta, -2, 2);
+                    c.BoardTrustDelta = Math.Clamp(c.BoardTrustDelta, -2, 2);
+                    c.ViewerDelta = Math.Clamp(c.ViewerDelta, -3000, 18000);
+                    break;
+                default:
+                    c.PrDelta = Math.Clamp(c.PrDelta, -2, 4);
+                    c.BudgetDelta = Math.Clamp(c.BudgetDelta, 0, 1800);
+                    c.MoraleDelta = Math.Clamp(c.MoraleDelta, -1, 2);
+                    c.FormDelta = 0;
+                    c.BoardTrustDelta = 0;
+                    c.ViewerDelta = Math.Clamp(c.ViewerDelta, -3000, 25000);
+                    break;
+            }
+
+            var applied = new List<string>();
+            try
+            {
+                var team = GlobalValues.DataTeam;
+                var st = LifeStateStore.Current;
+
+                if (c.BudgetDelta != 0 && team != null)
+                {
+                    if (c.BudgetDelta < 0)
+                        c.BudgetDelta = -Math.Min(Math.Abs(c.BudgetDelta), Math.Max(0, team.OperationalBudget));
+                    team.OperationalBudget += c.BudgetDelta;
+                    if (c.BudgetDelta != 0)
+                        applied.Add($"预算 {(c.BudgetDelta > 0 ? "+" : "-")}${Math.Abs(c.BudgetDelta):N0}");
+                }
+
+                if (c.BoardTrustDelta != 0)
+                {
+                    st.BoardTrust = Math.Clamp(st.BoardTrust + c.BoardTrustDelta, 0, 100);
+                    applied.Add($"董事会信任 {(c.BoardTrustDelta > 0 ? "+" : "")}{c.BoardTrustDelta} ({st.BoardTrust}/100)");
+                }
+
+                var targets = new List<DataPlayer>();
+                if (applyToWholeSquad)
+                    targets.AddRange(ProLifeEngine.GetUserPlayers());
+                else if (focusPlayer != null)
+                    targets.Add(focusPlayer);
+
+                if (c.PrDelta != 0 && targets.Count > 0)
+                {
+                    for (int i = 0; i < targets.Count; i++)
+                    {
+                        var p = targets[i];
+                        if (c.PrDelta > 0)
+                            p.AddPrWithinCeiling(c.PrDelta);
+                        else
+                            p._prRating = Math.Max(0, p._prRating + c.PrDelta);
+                    }
+                    applied.Add($"PR {(c.PrDelta > 0 ? "+" : "")}{c.PrDelta}");
+                }
+
+                if (c.FormDelta != 0 && targets.Count > 0)
+                {
+                    for (int i = 0; i < targets.Count; i++)
+                        targets[i].Form = Math.Clamp(targets[i].Form + c.FormDelta, 15, 100);
+                    applied.Add($"状态 {(c.FormDelta > 0 ? "+" : "")}{c.FormDelta}");
+                }
+
+                if (c.MoraleDelta != 0 && targets.Count > 0)
+                {
+                    for (int i = 0; i < targets.Count; i++)
+                    {
+                        var p = targets[i];
+                        try
+                        {
+                            if (p.Attributes != null)
+                            {
+                                float curMorale = p.Attributes.GetValue(AttributeType.Morale);
+                                p.Attributes.SetValue(AttributeType.Morale, Mathf.Clamp(curMorale + c.MoraleDelta * 0.35f, 2f, 20f), true, true);
+                            }
+                        }
+                        catch { }
+                    }
+                    applied.Add($"士气 {(c.MoraleDelta > 0 ? "+" : "")}{c.MoraleDelta}");
+                }
+
+                if (c.ViewerDelta != 0)
+                    applied.Add($"热度 {(c.ViewerDelta > 0 ? "+" : "")}{c.ViewerDelta:N0}");
+
+                LifeStateStore.Save();
+            }
+            catch (Exception ex)
+            {
+                MatchCenterPlugin.LogSource?.LogWarning($"[HullMatchCenter] ApplyConsequences warning: {ex.Message}");
+            }
+
+            decision.AppliedDeltaSummary = applied.Count > 0 ? string.Join(" · ", applied) : "舆论平稳（零数值波动）";
+            return decision.AppliedDeltaSummary;
+        }
+
+        public static string StripReasoningBlocks(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            string res = s;
+            while (true)
+            {
+                int start = res.IndexOf("<think>", StringComparison.OrdinalIgnoreCase);
+                if (start < 0) break;
+                int end = res.IndexOf("</think>", start + 7, StringComparison.OrdinalIgnoreCase);
+                if (end < 0)
+                {
+                    res = res.Substring(0, start);
+                    break;
+                }
+                res = res.Remove(start, (end + 8) - start);
+            }
+            return res.Trim();
+        }
+
+        internal static string ExtractChatCompletionContent(string responseBody)
+        {
+            if (string.IsNullOrWhiteSpace(responseBody)) return "";
+            try
+            {
+                using var doc = JsonDocument.Parse(responseBody);
+                if (doc.RootElement.TryGetProperty("choices", out var choices) &&
+                    choices.ValueKind == JsonValueKind.Array &&
+                    choices.GetArrayLength() > 0)
+                {
+                    var choice = choices[0];
+                    if (choice.TryGetProperty("message", out var msg) &&
+                        msg.TryGetProperty("content", out var contentEl))
+                    {
+                        if (contentEl.ValueKind == JsonValueKind.String)
+                            return contentEl.GetString() ?? "";
+                        if (contentEl.ValueKind == JsonValueKind.Array)
+                        {
+                            var sb = new StringBuilder();
+                            foreach (var part in contentEl.EnumerateArray())
+                            {
+                                if (part.ValueKind == JsonValueKind.String)
+                                    sb.Append(part.GetString());
+                                else if (part.ValueKind == JsonValueKind.Object &&
+                                         part.TryGetProperty("text", out var tEl) &&
+                                         tEl.ValueKind == JsonValueKind.String)
+                                    sb.Append(tEl.GetString());
+                            }
+                            return sb.ToString();
+                        }
+                    }
+                    if (choice.TryGetProperty("text", out var textEl) && textEl.ValueKind == JsonValueKind.String)
+                        return textEl.GetString() ?? "";
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static AiDecisionResult ParseDecisionJson(AiRole role, string rawContent, out string error)
+        {
+            error = null;
+            string cleaned = StripReasoningBlocks(rawContent);
+            if (string.IsNullOrWhiteSpace(cleaned))
+            {
+                error = "AI 返回空内容";
+                return null;
+            }
+
+            int first = cleaned.IndexOf('{');
+            int last = cleaned.LastIndexOf('}');
+            if (first < 0 || last <= first)
+            {
+                return new AiDecisionResult
+                {
+                    Role = role,
+                    Consequences = new AiConsequences { Verdict = "mixed", PrDelta = 1 },
+                    Narrative = new AiNarrative
+                    {
+                        Headline = GetRoleDisplayName(role) + "回应",
+                        Speaker = GetRoleDisplayName(role),
+                        Body = StripUnsupportedSymbols(Truncate(cleaned, 240))
+                    }
+                };
+            }
+
+            string json = cleaned.Substring(first, last - first + 1);
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                var result = new AiDecisionResult { Role = role };
+
+                if (TryGetPropCI(root, "consequences", out var consEl) && consEl.ValueKind == JsonValueKind.Object)
+                {
+                    result.Consequences.Verdict = GetStringCI(consEl, "verdict", "mixed");
+                    result.Consequences.PrDelta = GetIntCI(consEl, "pr_delta", 0);
+                    result.Consequences.BudgetDelta = GetIntCI(consEl, "budget_delta", 0);
+                    result.Consequences.MoraleDelta = GetIntCI(consEl, "morale_delta", 0);
+                    result.Consequences.FormDelta = GetIntCI(consEl, "form_delta", 0);
+                    result.Consequences.BoardTrustDelta = GetIntCI(consEl, "board_trust_delta", 0);
+                    result.Consequences.ViewerDelta = GetIntCI(consEl, "viewer_delta", 0);
+
+                    if (TryGetPropCI(consEl, "tags", out var tagsEl) && tagsEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in tagsEl.EnumerateArray())
+                        {
+                            if (item.ValueKind != JsonValueKind.String) continue;
+                            string tag = StripUnsupportedSymbols(item.GetString());
+                            if (!string.IsNullOrWhiteSpace(tag))
+                                result.Consequences.Tags.Add(tag);
+                        }
+                    }
+                }
+
+                if (TryGetPropCI(root, "narrative", out var narEl) && narEl.ValueKind == JsonValueKind.Object)
+                {
+                    result.Narrative.Headline = StripUnsupportedSymbols(GetStringCI(narEl, "headline", ""));
+                    result.Narrative.Speaker = StripUnsupportedSymbols(GetStringCI(narEl, "speaker", GetRoleDisplayName(role)));
+                    result.Narrative.Body = StripUnsupportedSymbols(GetStringCI(narEl, "body", ""));
+                    result.Narrative.FollowUp = StripUnsupportedSymbols(GetStringCI(narEl, "follow_up", ""));
+
+                    if (TryGetPropCI(narEl, "danmaku", out var dmEl) && dmEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in dmEl.EnumerateArray())
+                        {
+                            if (item.ValueKind != JsonValueKind.String) continue;
+                            string dm = StripUnsupportedSymbols(item.GetString());
+                            if (!string.IsNullOrWhiteSpace(dm))
+                                result.Narrative.Danmaku.Add(dm);
+                        }
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(result.Narrative.Body) && result.Narrative.Danmaku.Count == 0)
+                {
+                    error = "JSON 缺少 narrative 内容";
+                    return null;
+                }
+
+                return result;
+            }
+            catch (Exception ex)
+            {
+                error = "JSON 解析失败: " + ex.Message;
+                return null;
+            }
+        }
+
+        private static bool TryGetPropCI(JsonElement obj, string name, out JsonElement val)
+        {
+            if (obj.TryGetProperty(name, out val)) return true;
+            foreach (var p in obj.EnumerateObject())
+            {
+                if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    val = p.Value;
+                    return true;
+                }
+            }
+            val = default;
+            return false;
+        }
+
+        private static string GetStringCI(JsonElement obj, string name, string fallback)
+        {
+            if (TryGetPropCI(obj, name, out var val))
+            {
+                if (val.ValueKind == JsonValueKind.String)
+                    return val.GetString() ?? fallback;
+                return val.ToString();
+            }
+            return fallback;
+        }
+
+        private static int GetIntCI(JsonElement obj, string name, int fallback)
+        {
+            if (!TryGetPropCI(obj, name, out var val)) return fallback;
+            if (val.ValueKind == JsonValueKind.Number)
+            {
+                if (val.TryGetInt32(out int intVal)) return intVal;
+                if (val.TryGetDouble(out double dblVal) && !double.IsNaN(dblVal) && !double.IsInfinity(dblVal))
+                    return (int)Math.Clamp(Math.Round(dblVal), -1_000_000, 1_000_000);
+            }
+            else if (val.ValueKind == JsonValueKind.String)
+            {
+                string raw = (val.GetString() ?? "").Trim().TrimStart('+');
+                if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedInt))
+                    return parsedInt;
+                if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedDbl))
+                    return (int)Math.Clamp(Math.Round(parsedDbl), -1_000_000, 1_000_000);
+            }
+            return fallback;
+        }
+
+        public static string StripUnsupportedSymbols(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            var sb = new StringBuilder(s.Length);
+            foreach (char c in s)
+            {
+                if (!char.IsSurrogate(c) && (c < '☀' || c > '➿' || c == '★' || c == '☆' || c == '✓'))
+                    sb.Append(c);
+            }
+            return sb.ToString().Trim();
+        }
+
+        public static DataMatch FindLastFinishedUserMatch(int maxDaysAgo = 3)
+        {
+            try
+            {
+                string teamId = GlobalValues.TeamId;
+                if (string.IsNullOrEmpty(teamId)) return null;
+
+                DateTime gameDate = LifeStateStore.GetGameDate();
+                DateTime minDate = gameDate.AddDays(-Math.Max(1, maxDaysAgo));
+                long minTicks = new DateTime(minDate.Year, minDate.Month, minDate.Day).Ticks;
+
+                DataMatch best = null;
+                long bestTicks = long.MinValue;
+
+                try
+                {
+                    var start = new Il2CppSystem.DateTime(minDate.Year, minDate.Month, minDate.Day);
+                    var end = new Il2CppSystem.DateTime(gameDate.Year, gameDate.Month, gameDate.Day);
+                    var byDateRange = MatchStorage.GetByDateRange(start, end, (Il2CppSystem.Predicate<DataMatch>)null);
+                    if (byDateRange != null)
+                    {
+                        for (int i = 0; i < byDateRange.Count; i++)
+                            ConsiderFinishedMatch(byDateRange.get_Item(i), teamId, minTicks, ref best, ref bestTicks);
+                    }
+                }
+                catch { }
+
+                var todayMatches = GlobalValues.TodayMatches;
+                if (todayMatches != null)
+                {
+                    for (int i = 0; i < todayMatches.Count; i++)
+                        ConsiderFinishedMatch(todayMatches.get_Item(i), teamId, minTicks, ref best, ref bestTicks);
+                }
+
+                var activeTournaments = ProLifeEngine.GetActiveTournamentsSafe();
+                for (int i = 0; i < activeTournaments.Count; i++)
+                {
+                    var tour = activeTournaments[i];
+                    if (tour?.MatchIdList == null) continue;
+                    var enumerator = tour.MatchIdList.GetEnumerator();
+                    while (enumerator.MoveNext())
+                        ConsiderFinishedMatch(MatchStorage.Get(enumerator.Current), teamId, minTicks, ref best, ref bestTicks);
+                }
+
+                return best;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void ConsiderFinishedMatch(DataMatch m, string myId, long minTicks, ref DataMatch best, ref long bestTicks)
+        {
+            if (m != null && m.IsMatchOver && m.Type != TypeMatch.TRAINING &&
+                (m.Team1Id == myId || m.Team2Id == myId) &&
+                (m.Team1Score != 0 || m.Team2Score != 0))
+            {
+                long ticks = m.Date.Ticks;
+                if (ticks >= minTicks && ticks >= bestTicks)
+                {
+                    bestTicks = ticks;
+                    best = m;
+                }
+            }
+        }
+
+        public static string GetOpponentName(DataMatch m)
+        {
+            if (m == null) return "对手";
+            string oppId = m.Team1Id == GlobalValues.TeamId ? m.Team2Id : m.Team1Id;
+            try
+            {
+                var team = DataTeams.Get(oppId);
+                return team?.Name ?? oppId ?? "对手";
+            }
+            catch
+            {
+                return oppId ?? "对手";
+            }
+        }
+
+        public static string GetTourneyName(DataMatch m)
+        {
+            if (m == null) return "职业赛事";
+            try
+            {
+                var tour = DataTournaments.Get(m.TournamentId);
+                return tour?.Name ?? "职业赛事";
+            }
+            catch
+            {
+                return "职业赛事";
+            }
+        }
+
+        public static int GetUserVrsRank(string teamId, out float ers)
+        {
+            ers = 0f;
+            try
+            {
+                var list = DataTeams.List?.TryCast<Il2CppSystem.Collections.Generic.List<DataTeam>>();
+                if (list == null || string.IsNullOrEmpty(teamId)) return 99;
+
+                var myTeam = DataTeams.Get(teamId);
+                ers = myTeam != null ? myTeam.ERS : 0f;
+
+                int higher = 0;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var t = list.get_Item(i);
+                    if (t == null || string.IsNullOrEmpty(t.Id) || t.Id == teamId) continue;
+                    if (t.Id.StartsWith("hull_pug_", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (t.MainSquad == null || t.MainSquad.Count < 5) continue;
+                    if (t.ERS > ers)
+                        higher++;
+                }
+                return higher + 1;
+            }
+            catch
+            {
+                return 99;
+            }
+        }
+
+        public static string Truncate(string s, int max)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Length > max ? s.Substring(0, max) + "..." : s;
+        }
+    }
+}

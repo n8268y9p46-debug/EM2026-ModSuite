@@ -15,7 +15,7 @@ namespace EM.MatchCenterAndLife
     /// Tab 3: Pre-Match Stance + Club Documentary / Voice Comms + Activity Log
     /// Tab 4: Dense Schedule, Voluntary Withdrawal, VRS Replacement Offers & Closed Qualifiers
     /// </summary>
-    internal sealed class ProLifeHubPanel
+    internal sealed partial class ProLifeHubPanel
     {
         private sealed class ActiveDanmaku
         {
@@ -27,19 +27,39 @@ namespace EM.MatchCenterAndLife
         private readonly HltvMatchDetailPanel _matchDetail;
         private GameObject _rootGo;
         private RectTransform _contentHost;
-        private readonly Image[] _tabBgs = new Image[5];
+        private readonly Image[] _tabBgs = new Image[6];
         private int _activeTab;
 
         // CSTV filters
         private int _cstvTierFilter = -1; // -1=All, 0=Major, 1=T1, 2=T2, 3=T3, 4=T4
         private int _cstvStatusFilter;    // 0=All, 1=Upcoming, 2=Finished
 
-        // Stream room state
+        // Stream room & 3-mode broadcast center state
+        private int _liveSubMode; // 0 = CS2 Case Roulette, 1 = Talk Show (Auto / AI), 2 = Real Ladder Match
         private readonly HashSet<string> _selectedStreamPlayerIds = new(StringComparer.OrdinalIgnoreCase);
         private StreamPlatform _selectedPlatform = StreamPlatform.FaceitFpl;
+        private LadderQueueType _selectedLadderQueue = LadderQueueType.Cs2Premier25k;
         private int _selectedHours = 2;
         private StreamSessionResult _activeStream;
-        private CaseOpenResult _lastCaseResult;
+        private string _ladderLaunchNotice = "";
+
+        // CS2 Case Simulator state
+        private int _selectedCaseIdx;
+        private bool _instantCaseOpen;
+        private Cs2UnboxResult _activeUnbox;
+        private RectTransform _caseReelStrip;
+        private TextMeshProUGUI _caseLiveBarTxt;
+        private float _reelElapsed;
+        private float _reelStartX;
+        private float _reelTargetX;
+        private bool _reelAnimating;
+        private bool _reelRevealed;
+
+        // Talk Show state
+        private int _selectedTalkTopicIdx;
+        private TMP_InputField _talkPromptInput;
+        private string _talkPromptDraft = "";
+
         private ActivityOutcome _lastActivityOutcome;
         private ActivityOutcome _lastMediaOutcome;
         private string _selectedDuelPlayerId = "";
@@ -74,7 +94,7 @@ namespace EM.MatchCenterAndLife
             EnsureShell();
             if (_rootGo == null) return;
 
-            _activeTab = Math.Clamp(tabIndex, 0, 4);
+            _activeTab = Math.Clamp(tabIndex, 0, 5);
             _rootGo.SetActive(true);
             SelectTab(_activeTab);
         }
@@ -88,15 +108,82 @@ namespace EM.MatchCenterAndLife
         {
             ClearDanmaku();
             _streamAnimating = false;
+            _reelAnimating = false;
+            ClearEcoDrafts();
             if (_rootGo != null)
                 _rootGo.SetActive(false);
         }
 
+        internal void ResetSessionState()
+        {
+            ClearDanmaku();
+            _selectedStreamPlayerIds.Clear();
+            _activeStream = null;
+            _ladderLaunchNotice = "";
+            _activeUnbox = null;
+            _reelAnimating = false;
+            _reelRevealed = false;
+            _streamAnimating = false;
+            _lastActivityOutcome = null;
+            _lastMediaOutcome = null;
+            _selectedDuelPlayerId = "";
+            _scheduleActionNotice = "";
+            _aiConfigFeedback = "";
+            _talkPromptDraft = "";
+            ClearAllInputDrafts();
+            ResetPressBoardAndAiInputs();
+        }
+
         public void Tick(float dt)
         {
-            if (!IsOpen || _activeTab != 1 || _danmakuStage == null) return;
+            if (!IsOpen || _activeTab != 1) return;
 
-            if (_streamAnimating && _activeStream != null)
+            // 1. Drive smooth CS2 Case Opening roulette deceleration animation + live viewer surge
+            if (_liveSubMode == 0 && _reelAnimating && _caseReelStrip != null)
+            {
+                _reelElapsed += dt;
+                const float duration = 4.4f;
+                float t = Mathf.Clamp01(_reelElapsed / duration);
+                float eased = 1f - Mathf.Pow(1f - t, 3.2f);
+                float x = Mathf.Lerp(_reelStartX, _reelTargetX, eased);
+                _caseReelStrip.anchoredPosition = new Vector2(x, 0f);
+
+                if (_caseLiveBarTxt != null && _activeUnbox != null)
+                {
+                    int liveNow = Mathf.RoundToInt(Mathf.Lerp(
+                        Math.Max(9500, Cs2CaseSimulatorModule.SessionLiveViewers - 3800),
+                        _activeUnbox.ViewerPeak,
+                        eased));
+                    _caseLiveBarTxt.text =
+                        $"<color=#F43F5E>● LIVE 开箱转盘滚动中...</color>   在线观众 <b>{liveNow:N0}</b>   ·   直播间热度 <b>{Math.Min(100, Cs2CaseSimulatorModule.SessionHypePercent + (int)(eased * 18))}%</b>   ·   水友屏息围观中！";
+                }
+
+                if (t >= 1f)
+                {
+                    _reelAnimating = false;
+                    _reelRevealed = true;
+                    var revealed = _activeUnbox;
+                    SelectTab(1); // Rebuild FIRST so revealed showcase + audience chat render
+                    if (revealed != null)
+                    {
+                        for (int i = 0; i < revealed.Danmaku.Count; i++)
+                            _pendingBullets.Enqueue(revealed.Danmaku[i]);
+
+                        string hostNick = GetPrimarySelectedPlayer()?.Nick ?? "主播";
+                        Cs2CaseSimulatorModule.TryRequestAiCaseReaction(revealed, hostNick, aiBullets =>
+                        {
+                            if (!IsOpen || _activeTab != 1 || _liveSubMode != 0) return;
+                            SelectTab(1);
+                            for (int i = 0; i < aiBullets.Count; i++)
+                                _pendingBullets.Enqueue(aiBullets[i]);
+                        });
+                    }
+                    return;
+                }
+            }
+
+            // 3. Drive quick-sim ladder playback
+            if (_streamAnimating && _activeStream != null && _liveSubMode == 2)
             {
                 _streamElapsed += dt;
                 float progress = Mathf.Clamp01(_streamElapsed / 7.5f);
@@ -117,12 +204,15 @@ namespace EM.MatchCenterAndLife
                 }
             }
 
+            // 4. Drive 6-lane scrolling danmaku bullets across all 3 broadcast sub-modes
+            if (_danmakuStage == null) return;
+
             if (MatchCenterConfig.EnableDanmaku.Value && _pendingBullets.Count > 0)
             {
                 _bulletSpawnTimer -= dt;
                 if (_bulletSpawnTimer <= 0f)
                 {
-                    _bulletSpawnTimer = 0.28f;
+                    _bulletSpawnTimer = 0.26f;
                     var (text, color) = _pendingBullets.Dequeue();
                     SpawnDanmakuBullet(text, color);
                 }
@@ -154,9 +244,12 @@ namespace EM.MatchCenterAndLife
             if (_rootGo != null)
                 UnityEngine.Object.Destroy(_rootGo);
 
-            var main = UiTheme.CreatePanel("HullProLifeHubRoot", host, UiTheme.BgCanvas,
-                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
-            UiTheme.AddBorderOutline(main.gameObject, UiTheme.BorderSubtle, 1.2f);
+            bool globalOverhaul = MatchCenterConfig.EnableGlobalUiOverhaul.Value;
+            var main = UiTheme.CreatePanel("HullProLifeHubRoot", host,
+                globalOverhaul ? new Color(0f, 0f, 0f, 0f) : UiTheme.BgCanvas,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: !globalOverhaul);
+            if (!globalOverhaul)
+                UiTheme.AddBorderOutline(main.gameObject, UiTheme.BorderSubtle, 1.2f);
             main.raycastTarget = true;
             _rootGo = main.gameObject;
 
@@ -171,19 +264,20 @@ namespace EM.MatchCenterAndLife
             string[] tabLabels =
             {
                 "CSTV 今日赛程",
-                "直播打天梯 & 开箱",
+                "直播中心 (开箱/杂谈/天梯)",
+                "发布会 & 董事会",
                 "娱乐 / 慈善 / 1v1",
-                "赛前表态 & 纪录片",
-                "赛程调度 & 递补"
+                "赛程调度 & 递补",
+                "AI 生态配置 & 记录"
             };
             float slotW = 1f / tabLabels.Length;
             for (int i = 0; i < tabLabels.Length; i++)
             {
                 int idx = i;
-                var tb = UiTheme.CreateButton($"Tab_{i}", tabArea.transform, tabLabels[i], 13.5f, UiTheme.BgCard, UiTheme.TextPrimary,
+                var tb = UiTheme.CreateButton($"Tab_{i}", tabArea.transform, tabLabels[i], 13f, UiTheme.BgCard, UiTheme.TextPrimary,
                     () => SelectTab(idx),
                     new Vector2(i * slotW, 0), new Vector2((i + 1) * slotW, 1),
-                    new Vector2(i == 0 ? 0f : 5f, 0f), new Vector2(i == tabLabels.Length - 1 ? 0f : -5f, 0f), pill: true);
+                    new Vector2(i == 0 ? 0f : 4f, 0f), new Vector2(i == tabLabels.Length - 1 ? 0f : -4f, 0f), pill: true);
                 _tabBgs[i] = tb.GetComponent<Image>();
             }
 
@@ -200,17 +294,24 @@ namespace EM.MatchCenterAndLife
 
         private void SelectTab(int tab)
         {
-            _activeTab = Math.Clamp(tab, 0, 4);
+            CaptureActiveInputDrafts();
+
+            _activeTab = Math.Clamp(tab, 0, 5);
             for (int i = 0; i < _tabBgs.Length; i++)
                 if (_tabBgs[i] != null)
                     _tabBgs[i].color = i == _activeTab ? UiTheme.AccentIndigo : UiTheme.BgCard;
 
             ClearDanmaku();
             _danmakuStage = null;
+            _caseReelStrip = null;
+            _caseLiveBarTxt = null;
+            _talkPromptInput = null;
             _streamHeaderTxt = null;
             _streamScoreTxt = null;
             _streamSummaryTxt = null;
             _streamAnimating = false;
+            _reelAnimating = false;
+            ResetPressBoardAndAiInputs();
 
             UiTheme.ClearChildren(_contentHost);
 
@@ -218,9 +319,10 @@ namespace EM.MatchCenterAndLife
             {
                 case 0: BuildCstvTab(); break;
                 case 1: BuildStreamAndCaseTab(); break;
-                case 2: BuildEntertainmentTab(); break;
-                case 3: BuildMediaAndStanceTab(); break;
+                case 2: BuildPressAndBoardTab(); break;
+                case 3: BuildEntertainmentTab(); break;
                 case 4: BuildScheduleAndWithdrawalTab(); break;
+                case 5: BuildAiEcosystemAndLogsTab(); break;
             }
         }
 
@@ -267,8 +369,18 @@ namespace EM.MatchCenterAndLife
                 new Vector2(0, 0), new Vector2(1, 1), Vector2.zero, new Vector2(0, -64), rounded: true);
             UiTheme.AddBorderOutline(listPanel.gameObject, UiTheme.BorderSubtle, 1f);
 
+            // Clean column header strip above the match list
+            var colHdr = UiTheme.CreatePanel("ColHeader", listPanel.transform, UiTheme.BgCardAlt,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(10, -42), new Vector2(-10, -10), rounded: true);
+            UiTheme.CreateText("H1", colHdr.transform, "赛事级别 / 阶段", 12.5f, UiTheme.TextMuted, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                new Vector2(0, 0), new Vector2(0.28f, 1), new Vector2(14, 0), Vector2.zero);
+            UiTheme.CreateText("H2", colHdr.transform, "对阵双方与比分", 12.5f, UiTheme.TextMuted, TextAlignmentOptions.Center, FontStyles.Bold, false,
+                new Vector2(0.28f, 0), new Vector2(0.79f, 1), Vector2.zero, Vector2.zero);
+            UiTheme.CreateText("H3", colHdr.transform, "详情 / 观赛", 12.5f, UiTheme.TextMuted, TextAlignmentOptions.MidlineRight, FontStyles.Bold, false,
+                new Vector2(0.79f, 0), new Vector2(1f, 1), Vector2.zero, new Vector2(-18, 0));
+
             UiTheme.CreateVerticalScroll("CstvScroll", listPanel.transform,
-                Vector2.zero, Vector2.one, new Vector2(10, 10), new Vector2(-10, -10), out var content, spacing: 8f, pad: 4);
+                Vector2.zero, Vector2.one, new Vector2(10, 10), new Vector2(-10, -48), out var content, spacing: 6f, pad: 4);
 
             var allMatches = ProLifeEngine.GetTodayAndActiveMatches();
             var filtered = new List<DataMatch>();
@@ -312,7 +424,7 @@ namespace EM.MatchCenterAndLife
         {
             var row = UiTheme.CreatePanel("Match_" + match.Id, parent, UiTheme.BgCard,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
-            UiTheme.SetRowHeight(row.gameObject, 64f);
+            UiTheme.SetRowHeight(row.gameObject, 56f);
             UiTheme.AddBorderOutline(row.gameObject, UiTheme.BorderSubtle, 1f);
 
             DataTeam t1 = null, t2 = null;
@@ -372,204 +484,792 @@ namespace EM.MatchCenterAndLife
         }
 
         // =====================================================================
-        // TAB 1: LIVE LADDER STREAM (WITH DANMAKU) + CASE OPENING
+        // TAB 1: 3-MODE LIVE BROADCAST CENTER (CS2 CASE ROULETTE / TALK+AI / REAL LADDER MATCH)
         // =====================================================================
+        private DataPlayer GetPrimarySelectedPlayer()
+        {
+            var players = ProLifeEngine.GetUserPlayers();
+            if (players.Count == 0) return null;
+            foreach (var p in players)
+                if (_selectedStreamPlayerIds.Contains(p.Id)) return p;
+            return players[0];
+        }
+
         private void BuildStreamAndCaseTab()
         {
             var players = ProLifeEngine.GetUserPlayers();
             if (_selectedStreamPlayerIds.Count == 0 && players.Count > 0)
                 _selectedStreamPlayerIds.Add(players[0].Id);
 
-            var left = UiTheme.CreatePanel("StreamSetup", _contentHost, UiTheme.BgPanel,
-                new Vector2(0, 0), new Vector2(0.38f, 1), Vector2.zero, new Vector2(-8, 0), rounded: true);
-            UiTheme.AddBorderOutline(left.gameObject, UiTheme.BorderSubtle, 1f);
+            // Top 3-mode broadcast chooser strip (52px tall)
+            var modeBar = UiTheme.CreatePanel("BroadcastModeBar", _contentHost, UiTheme.BgPanel,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, -52), Vector2.zero, rounded: true);
+            UiTheme.AddBorderOutline(modeBar.gameObject, UiTheme.BorderSubtle);
 
-            UiTheme.CreateText("Title", left.transform, "直播打天梯配置（零 VRS · 涨 PR 与礼物 · 熬夜掉状态）", 14.5f, UiTheme.TextPrimary,
+            UiTheme.CreateText("ModeHint", modeBar.transform, "选择直播内容", 14f, UiTheme.TextSecondary,
                 TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(16, -40), new Vector2(-16, -8));
+                new Vector2(0, 0), new Vector2(0, 1), new Vector2(16, 0), new Vector2(138, 0));
 
-            UiTheme.CreateVerticalScroll("PlayerPickScroll", left.transform,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(12, -312), new Vector2(-12, -46), out var pList, spacing: 6f, pad: 4);
+            string[] modeLabels =
+            {
+                "[开箱]  CS2 直播开箱（转盘模拟器）",
+                "[杂谈]  直播杂谈（自动模拟 / AI选手）",
+                "[天梯]  直播打天梯（进入真实比赛）"
+            };
+            var modeArea = UiTheme.CreateRect("ModeButtons", modeBar.transform,
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(142, 7), new Vector2(-14, -7));
+            float mw = 1f / 3f;
+            for (int i = 0; i < 3; i++)
+            {
+                int idx = i;
+                bool active = _liveSubMode == idx;
+                Color bg = active ? UiTheme.GetPrimaryAccent() : UiTheme.BgCard;
+                UiTheme.CreateButton($"LiveMode_{i}", modeArea.transform, modeLabels[i], 13.5f,
+                    bg, active ? Color.white : UiTheme.TextSecondary,
+                    () => { _liveSubMode = idx; SelectTab(1); },
+                    new Vector2(i * mw, 0), new Vector2((i + 1) * mw, 1),
+                    new Vector2(i == 0 ? 0f : 6f, 0f), new Vector2(i == 2 ? 0f : -6f, 0f), pill: true);
+            }
+
+            // Sub-mode workspace body below modeBar
+            var body = UiTheme.CreateRect("LiveModeBody", _contentHost,
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(0, 0), new Vector2(0, -62));
+
+            switch (_liveSubMode)
+            {
+                case 0: BuildCaseSimulatorSubTab(body.transform, players); break;
+                case 1: BuildTalkShowSubTab(body.transform, players); break;
+                default: BuildRealLadderSubTab(body.transform, players); break;
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // MODE 0: BUILT-IN CS2 CASE OPENING ROULETTE SIMULATOR
+        // ---------------------------------------------------------------------
+        private void BuildCaseSimulatorSubTab(Transform body, List<DataPlayer> players)
+        {
+            var host = GetPrimarySelectedPlayer();
+            string hostNick = host?.Nick ?? "主播";
+            _selectedCaseIdx = Math.Clamp(_selectedCaseIdx, 0, Cs2CaseSimulatorModule.Cases.Length - 1);
+            var activeCase = Cs2CaseSimulatorModule.Cases[_selectedCaseIdx];
+
+            // 1. Case Selector Strip (62px tall)
+            var caseBar = UiTheme.CreatePanel("CasePickerBar", body, UiTheme.BgPanel,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, -64), Vector2.zero, rounded: true);
+            UiTheme.AddBorderOutline(caseBar.gameObject, UiTheme.BorderSubtle);
+
+            float cw = 1f / Cs2CaseSimulatorModule.Cases.Length;
+            for (int i = 0; i < Cs2CaseSimulatorModule.Cases.Length; i++)
+            {
+                int idx = i;
+                var c = Cs2CaseSimulatorModule.Cases[i];
+                bool sel = i == _selectedCaseIdx;
+                var btn = UiTheme.CreateButton($"Case_{c.Id}", caseBar.transform,
+                    $"{c.Name}\n<size=11>${c.KeyCostUsd} / 发</size>", 12.5f,
+                    sel ? Color.Lerp(UiTheme.BgCard, c.AccentColor, 0.35f) : UiTheme.BgInset,
+                    sel ? Color.white : UiTheme.TextSecondary,
+                    () =>
+                    {
+                        _selectedCaseIdx = idx;
+                        _activeUnbox = null;
+                        _reelRevealed = false;
+                        SelectTab(1);
+                    },
+                    new Vector2(i * cw, 0), new Vector2((i + 1) * cw, 1),
+                    new Vector2(i == 0 ? 10 : 4, 8), new Vector2(i == Cs2CaseSimulatorModule.Cases.Length - 1 ? -10 : -4, -8), pill: false);
+                if (sel) UiTheme.AddBorderOutline(btn.gameObject, c.AccentColor);
+            }
+
+            // 2. Roulette Reel Stage (198px tall: live viewer telemetry bar + horizontal 52-tile strip + golden center needle + danmaku overlay)
+            var reelCard = UiTheme.CreatePanel("RouletteStage", body, UiTheme.BgInset,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, -272), new Vector2(0, -74), rounded: true);
+            UiTheme.AddBorderOutline(reelCard.gameObject, activeCase.AccentColor);
+
+            string aiAudTag = AiEcosystemEngine.CanUseAi(AiRole.Audience, isAutoTrigger: true)
+                ? "  <color=#2FD07C>[AI观众反应已启]</color>"
+                : "";
+            _caseLiveBarTxt = UiTheme.CreateText("CaseLiveBar", reelCard.transform,
+                $"<color=#F43F5E>● LIVE</color>  主播：<b>{hostNick}</b>  ·  在线观众 <b>{Cs2CaseSimulatorModule.SessionLiveViewers:N0}</b>  ·  " +
+                $"热度 <b>{Cs2CaseSimulatorModule.SessionHypePercent}%</b>  ·  水友打赏 <color=#2FD07C>+${Cs2CaseSimulatorModule.SessionGiftBonusUsd:N0}</color>{aiAudTag}",
+                13f, UiTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Normal, false,
+                new Vector2(0, 1), new Vector2(0.66f, 1), new Vector2(16, -30), new Vector2(0, -4));
+
+            UiTheme.CreateText("CaseSub", reelCard.transform,
+                $"【{activeCase.Name}】 蓝79.9% / 紫16% / 粉3.2% / 红0.64% / ★金0.26%",
+                12f, UiTheme.TextSecondary, TextAlignmentOptions.MidlineRight, FontStyles.Normal, false,
+                new Vector2(0.66f, 1), new Vector2(1, 1), new Vector2(0, -30), new Vector2(-16, -4));
+
+            var viewport = UiTheme.CreatePanel("ReelViewport", reelCard.transform, new Color(0.032f, 0.036f, 0.125f, 1f),
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 12), new Vector2(-14, -34), rounded: true);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            _danmakuStage = viewport.rectTransform;
+
+            // Populate 52-tile horizontal strip with left-edge pivot (0, 0.5) so -(slot * stride + tileW*0.5) centers slot on the needle
+            const float tileW = 136f;
+            const float tileGap = 8f;
+            const float stride = tileW + tileGap;
+            var stripGo = UiTheme.CreateRect("ReelStrip", viewport.transform,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            _caseReelStrip = stripGo.GetComponent<RectTransform>();
+            _caseReelStrip.pivot = new Vector2(0f, 0.5f);
+            _caseReelStrip.sizeDelta = new Vector2(Cs2CaseSimulatorModule.ReelTileCount * stride, 134f);
+
+            Cs2SkinDef[] displayTiles = _activeUnbox?.ReelTiles;
+            if (displayTiles == null)
+            {
+                displayTiles = new Cs2SkinDef[Cs2CaseSimulatorModule.ReelTileCount];
+                for (int i = 0; i < displayTiles.Length; i++)
+                    displayTiles[i] = activeCase.Pool[i % activeCase.Pool.Length];
+            }
+
+            for (int i = 0; i < displayTiles.Length; i++)
+            {
+                var sk = displayTiles[i];
+                Color rCol = Cs2CaseSimulatorModule.RarityColor(sk.Rarity);
+                var tile = UiTheme.CreatePanel($"Tile_{i}", _caseReelStrip, new Color(0.08f, 0.09f, 0.25f, 0.96f),
+                    new Vector2(0, 0.5f), new Vector2(0, 0.5f),
+                    new Vector2(i * stride, -64f), new Vector2(i * stride + tileW, 64f), rounded: true);
+                tile.raycastTarget = false;
+
+                var artGo = UiTheme.CreateRect("Art", tile.transform,
+                    new Vector2(0, 0), new Vector2(1, 1), new Vector2(4, 36), new Vector2(-4, -4));
+                var raw = artGo.AddComponent<RawImage>();
+                raw.texture = Cs2CaseSimulatorModule.GetSkinArtworkTexture(sk);
+                raw.color = Color.white;
+                raw.raycastTarget = false;
+
+                var bar = UiTheme.CreatePanel("RarBar", tile.transform, rCol,
+                    new Vector2(0, 0), new Vector2(1, 0), new Vector2(2, 2), new Vector2(-2, 7), rounded: false);
+                bar.raycastTarget = false;
+
+                UiTheme.CreateText("Wep", tile.transform, sk.WeaponName, 11f, UiTheme.TextSecondary,
+                    TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                    new Vector2(0, 0), new Vector2(1, 0), new Vector2(7, 21), new Vector2(-6, 36));
+                UiTheme.CreateText("Skin", tile.transform, sk.SkinName, 11.5f, sk.Rarity >= Cs2Rarity.Covert ? rCol : UiTheme.TextPrimary,
+                    TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                    new Vector2(0, 0), new Vector2(1, 0), new Vector2(7, 6), new Vector2(-6, 22));
+            }
+
+            // Position reel strip centered on revealed winner or idle slot 5 (filling entire viewport with skin tiles!)
+            float winCenterX = -(Cs2CaseSimulatorModule.WinningSlot * stride + tileW * 0.5f);
+            if (_reelRevealed && _activeUnbox != null)
+                _caseReelStrip.anchoredPosition = new Vector2(winCenterX, 0f);
+            else if (!_reelAnimating)
+                _caseReelStrip.anchoredPosition = new Vector2(-(6f * stride + tileW * 0.5f), 0f);
+
+            // Glowing golden center needle
+            var needle = UiTheme.CreatePanel("CenterNeedle", viewport.transform, UiTheme.Gold,
+                new Vector2(0.5f, 0), new Vector2(0.5f, 1), new Vector2(-1.5f, 0), new Vector2(1.5f, 0), rounded: false);
+            needle.raycastTarget = false;
+
+            // 3. Action Controls Bar (52px tall)
+            var actBar = UiTheme.CreatePanel("CaseActions", body, UiTheme.BgPanel,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, -334), new Vector2(0, -282), rounded: true);
+            UiTheme.AddBorderOutline(actBar.gameObject, UiTheme.BorderSubtle);
+
+            UiTheme.CreateButton("OpenOneBtn", actBar.transform,
+                $"[开箱] 开一发 ({activeCase.Name} · ${activeCase.KeyCostUsd})", 13.5f, UiTheme.GetPrimaryAccent(), Color.white,
+                () => TriggerCaseSpin(activeCase, hostNick, count: 1),
+                new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(14, -18), new Vector2(288, 18), pill: true);
+
+            UiTheme.CreateButton("OpenFiveBtn", actBar.transform,
+                $"[五连] 五连豪赌 (${activeCase.KeyCostUsd * 5})", 13f, UiTheme.Gold, new Color(0.08f, 0.08f, 0.20f, 1f),
+                () => TriggerCaseSpin(activeCase, hostNick, count: 5),
+                new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(298, -18), new Vector2(468, 18), pill: true);
+
+            UiTheme.CreateButton("InstantToggleBtn", actBar.transform,
+                _instantCaseOpen ? "跳过动画：开" : "跳过动画：关", 12.5f,
+                _instantCaseOpen ? UiTheme.AccentIndigo : UiTheme.BgCard, Color.white,
+                () => { _instantCaseOpen = !_instantCaseOpen; SelectTab(1); },
+                new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(478, -17), new Vector2(598, 17), pill: true);
+
+            int netSession = Cs2CaseSimulatorModule.SessionValueUsd - Cs2CaseSimulatorModule.SessionSpentUsd;
+            string netCol = netSession >= 0 ? "#2FD07C" : "#F43F5E";
+            UiTheme.CreateText("SessionStats", actBar.transform,
+                $"已开 {Cs2CaseSimulatorModule.SessionOpenedCount} 发 · 投入 ${Cs2CaseSimulatorModule.SessionSpentUsd:N0} · 估值 ${Cs2CaseSimulatorModule.SessionValueUsd:N0} · 盈亏 <color={netCol}>{(netSession >= 0 ? "+" : "")}${netSession:N0}</color>",
+                12.5f, UiTheme.TextSecondary, TextAlignmentOptions.MidlineRight, FontStyles.Bold, false,
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(610, 0), new Vector2(-16, 0));
+
+            // 4. Bottom 3-Column Showcase: Reveal Card (40%) + Live Audience Chat Reactions (34%) + Highlights Shelf (26%)
+            var revealBox = UiTheme.CreatePanel("RevealCard", body, UiTheme.BgPanel,
+                new Vector2(0, 0), new Vector2(0.40f, 1), new Vector2(0, 0), new Vector2(-6, -344), rounded: true);
+            Color revealRim = (_activeUnbox != null && _reelRevealed)
+                ? Cs2CaseSimulatorModule.RarityColor(_activeUnbox.Skin.Rarity)
+                : UiTheme.BorderSubtle;
+            UiTheme.AddBorderOutline(revealBox.gameObject, revealRim);
+
+            if (_activeUnbox != null && _reelRevealed)
+            {
+                var sk = _activeUnbox.Skin;
+                Color rCol = Cs2CaseSimulatorModule.RarityColor(sk.Rarity);
+                string stTag = _activeUnbox.IsStatTrak ? "<color=#F59E0B>StatTrak </color>" : "";
+
+                var bigArt = UiTheme.CreateRect("BigArt", revealBox.transform,
+                    new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(14, -68), new Vector2(210, 68));
+                var raw = bigArt.AddComponent<RawImage>();
+                raw.texture = Cs2CaseSimulatorModule.GetSkinArtworkTexture(sk);
+                raw.color = Color.white;
+                raw.raycastTarget = false;
+                UiTheme.AddBorderOutline(bigArt, rCol);
+
+                UiTheme.CreateText("RarTag", revealBox.transform, Cs2CaseSimulatorModule.RarityName(sk.Rarity), 12.5f, rCol,
+                    TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                    new Vector2(0, 1), new Vector2(1, 1), new Vector2(224, -34), new Vector2(-12, -10));
+
+                UiTheme.CreateText("DropName", revealBox.transform, $"{stTag}{sk.WeaponName} | {sk.SkinName}", 17.5f, Color.white,
+                    TextAlignmentOptions.MidlineLeft, FontStyles.Bold, true,
+                    new Vector2(0, 1), new Vector2(1, 1), new Vector2(224, -78), new Vector2(-12, -36));
+
+                string profitStr = _activeUnbox.NetProfitUsd >= 0 ? $"<color=#2FD07C>+${_activeUnbox.NetProfitUsd:N0}</color>" : $"<color=#F43F5E>-${Math.Abs(_activeUnbox.NetProfitUsd):N0}</color>";
+                UiTheme.CreateText("DropMeta", revealBox.transform,
+                    $"磨损：<b>{_activeUnbox.FloatValue:0.0000}</b> · {_activeUnbox.WearLabel}\n" +
+                    $"估值：<b><color=#F5B841>${_activeUnbox.MarketValueUsd:N0}</color></b> | 盈亏：{profitStr}\n" +
+                    $"峰值观众 {_activeUnbox.ViewerPeak:N0} · PR <color=#2FD07C>+{_activeUnbox.PrGain}</color> · 零 VRS",
+                    12.5f, UiTheme.TextSecondary, TextAlignmentOptions.TopLeft, FontStyles.Normal, true,
+                    new Vector2(0, 0), new Vector2(1, 1), new Vector2(224, 12), new Vector2(-12, -84));
+            }
+            else
+            {
+                UiTheme.CreateText("IdleHint", revealBox.transform,
+                    _reelAnimating
+                        ? "转盘高速旋转中... 直播间观众正在屏息等待指针停下！"
+                        : "点击上方「开一发」或「五连豪赌」启动 CS2 横滚转盘开箱模拟器！\n支持真实 CS2 掉率、StatTrak 暗金计数、5 档磨损度与实时观众弹幕/打赏反应。",
+                    13.5f, UiTheme.TextSecondary, TextAlignmentOptions.Center, FontStyles.Normal, true,
+                    new Vector2(0, 0), new Vector2(1, 1), new Vector2(18, 12), new Vector2(-18, -12));
+            }
+
+            // Middle Column: Live Audience Reactions & Gift Chat Box
+            var chatBox = UiTheme.CreatePanel("AudienceFeedCard", body, UiTheme.BgPanel,
+                new Vector2(0.40f, 0), new Vector2(0.74f, 1), new Vector2(6, 0), new Vector2(-6, -344), rounded: true);
+            UiTheme.AddBorderOutline(chatBox.gameObject, UiTheme.BorderSubtle);
+
+            UiTheme.CreateText("ChatTitle", chatBox.transform, "直播间观众实时反应 & 礼物播报", 13.5f, UiTheme.AccentCyan,
+                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -34), new Vector2(-14, -6));
+
+            UiTheme.CreateVerticalScroll("AudFeedScroll", chatBox.transform,
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(8, 8), new Vector2(-8, -38), out var cList, spacing: 5f, pad: 3);
+
+            if (Cs2CaseSimulatorModule.LiveAudienceFeed.Count == 0)
+            {
+                var empty = UiTheme.CreatePanel("EmptyChat", cList, UiTheme.BgInset, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
+                UiTheme.SetRowHeight(empty.gameObject, 54f);
+                UiTheme.CreateText("T", empty.transform, "开一发箱子即可看到水友实时反应、擦肩尖叫与礼物打赏！", 12f, UiTheme.TextMuted, TextAlignmentOptions.Center, FontStyles.Normal, true);
+            }
+            else
+            {
+                for (int i = 0; i < Cs2CaseSimulatorModule.LiveAudienceFeed.Count; i++)
+                {
+                    var msg = Cs2CaseSimulatorModule.LiveAudienceFeed[i];
+                    var row = UiTheme.CreatePanel($"AF_{i}", cList, UiTheme.BgInset, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
+                    int lines = Math.Max(1, (msg.Message.Length / 26) + 1);
+                    UiTheme.SetRowHeight(row.gameObject, Math.Max(36f, 18f + lines * 18f));
+                    string hex = ColorUtility.ToHtmlStringRGB(msg.Color);
+                    UiTheme.CreateText("T", row.transform,
+                        $"<color=#{hex}><b>[{msg.Author}]</b></color> {msg.Message}",
+                        12f, UiTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Normal, true,
+                        new Vector2(0, 0), new Vector2(1, 1), new Vector2(10, 4), new Vector2(-10, -4));
+                }
+            }
+            UiTheme.ForceRebuildLayout(cList);
+
+            // Right Column: Recent Highlights Shelf
+            var histBox = UiTheme.CreatePanel("HighlightsCard", body, UiTheme.BgPanel,
+                new Vector2(0.74f, 0), new Vector2(1f, 1), new Vector2(6, 0), new Vector2(0, -344), rounded: true);
+            UiTheme.AddBorderOutline(histBox.gameObject, UiTheme.BorderSubtle);
+
+            UiTheme.CreateText("HistTitle", histBox.transform, "本次出货收藏", 13.5f, UiTheme.Gold,
+                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -34), new Vector2(-14, -6));
+
+            UiTheme.CreateVerticalScroll("HistScroll", histBox.transform,
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(8, 8), new Vector2(-8, -38), out var hList, spacing: 5f, pad: 3);
+
+            if (Cs2CaseSimulatorModule.RecentHighlights.Count == 0)
+            {
+                var empty = UiTheme.CreatePanel("Empty", hList, UiTheme.BgInset, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
+                UiTheme.SetRowHeight(empty.gameObject, 48f);
+                UiTheme.CreateText("T", empty.transform, "祝你第一发直接出金！", 12.5f, UiTheme.TextMuted, TextAlignmentOptions.Center);
+            }
+            else
+            {
+                for (int i = 0; i < Cs2CaseSimulatorModule.RecentHighlights.Count; i++)
+                {
+                    var rec = Cs2CaseSimulatorModule.RecentHighlights[i];
+                    Color rc = Cs2CaseSimulatorModule.RarityColor(rec.Skin.Rarity);
+                    var row = UiTheme.CreatePanel($"H_{i}", hList, UiTheme.BgInset, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
+                    UiTheme.SetRowHeight(row.gameObject, 38f);
+
+                    var strip = UiTheme.CreatePanel("S", row.transform, rc, new Vector2(0, 0), new Vector2(0, 1), new Vector2(2, 4), new Vector2(6, -4), rounded: false);
+                    strip.raycastTarget = false;
+
+                    string st = rec.IsStatTrak ? "ST " : "";
+                    UiTheme.CreateText("L", row.transform, $"{st}{rec.Skin.WeaponName} | {rec.Skin.SkinName}", 12f,
+                        rec.Skin.Rarity >= Cs2Rarity.Covert ? rc : UiTheme.TextPrimary,
+                        TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                        new Vector2(0, 0), new Vector2(0.72f, 1), new Vector2(12, 0), Vector2.zero);
+
+                    UiTheme.CreateText("R", row.transform, $"${rec.MarketValueUsd:N0}", 12f, UiTheme.Gold,
+                        TextAlignmentOptions.MidlineRight, FontStyles.Bold, false,
+                        new Vector2(0.72f, 0), new Vector2(1, 1), Vector2.zero, new Vector2(-10, 0));
+                }
+            }
+            UiTheme.ForceRebuildLayout(hList);
+        }
+
+        private void TriggerCaseSpin(Cs2CaseDef caseDef, string hostNick, int count)
+        {
+            Cs2UnboxResult best = null;
+            for (int i = 0; i < count; i++)
+            {
+                var r = Cs2CaseSimulatorModule.RollAndSettle(caseDef, hostNick, settleToCareer: true);
+                if (best == null || r.Skin.Rarity > best.Skin.Rarity || (r.Skin.Rarity == best.Skin.Rarity && r.MarketValueUsd > best.MarketValueUsd))
+                    best = r;
+            }
+            _activeUnbox = best;
+            if (_instantCaseOpen || count > 1)
+            {
+                _reelAnimating = false;
+                _reelRevealed = true;
+                SelectTab(1);
+                if (best != null)
+                {
+                    for (int i = 0; i < best.Danmaku.Count; i++)
+                        _pendingBullets.Enqueue(best.Danmaku[i]);
+                    Cs2CaseSimulatorModule.TryRequestAiCaseReaction(best, hostNick, aiBullets =>
+                    {
+                        if (!IsOpen || _activeTab != 1 || _liveSubMode != 0) return;
+                        SelectTab(1);
+                        for (int i = 0; i < aiBullets.Count; i++)
+                            _pendingBullets.Enqueue(aiBullets[i]);
+                    });
+                }
+            }
+            else
+            {
+                _reelRevealed = false;
+                _reelAnimating = false;
+                SelectTab(1);
+
+                const float stride = 144f;
+                const float tileW = 136f;
+                float jitter = UnityEngine.Random.Range(-42f, 42f);
+                _reelStartX = -(4f * stride + tileW * 0.5f);
+                _reelTargetX = -(Cs2CaseSimulatorModule.WinningSlot * stride + tileW * 0.5f) + jitter;
+                _reelElapsed = 0f;
+                _reelAnimating = true;
+                if (_caseReelStrip != null)
+                    _caseReelStrip.anchoredPosition = new Vector2(_reelStartX, 0f);
+
+                _pendingBullets.Enqueue(("来了来了！全屏刷出金！！", UiTheme.Gold));
+                _pendingBullets.Enqueue(("指针千万别滑过去啊！", Color.white));
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // MODE 1: LIVE TALK SHOW (AUTO SIMULATION + RESERVED AI API FREE CHAT)
+        // ---------------------------------------------------------------------
+        private void BuildTalkShowSubTab(Transform body, List<DataPlayer> players)
+        {
+            var host = GetPrimarySelectedPlayer();
+            string hostNick = host?.Nick ?? "队长";
+
+            // Left Column (36%): Host picker + Topics + Auto Simulate + Reserved AI API settings
+            var left = UiTheme.CreatePanel("TalkLeft", body, UiTheme.BgPanel,
+                new Vector2(0, 0), new Vector2(0.36f, 1), Vector2.zero, new Vector2(-8, 0), rounded: true);
+            UiTheme.AddBorderOutline(left.gameObject, UiTheme.BorderSubtle);
+
+            UiTheme.CreateText("T1", left.transform, "1. 选择出镜主播选手", 13.5f, UiTheme.TextPrimary,
+                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -34), new Vector2(-14, -8));
+
+            int pShow = Math.Min(players.Count, 5);
+            float pw = pShow > 0 ? 1f / pShow : 1f;
+            for (int i = 0; i < pShow; i++)
+            {
+                var p = players[i];
+                bool sel = host != null && p.Id == host.Id;
+                string pid = p.Id;
+                UiTheme.CreateButton($"THost_{i}", left.transform, p.Nick, 12f,
+                    sel ? UiTheme.GetPrimaryAccent() : UiTheme.BgInset,
+                    sel ? Color.white : UiTheme.TextSecondary,
+                    () =>
+                    {
+                        _selectedStreamPlayerIds.Clear();
+                        _selectedStreamPlayerIds.Add(pid);
+                        SelectTab(1);
+                    },
+                    new Vector2(i * pw, 1), new Vector2((i + 1) * pw, 1),
+                    new Vector2(i == 0 ? 14 : 3, -72), new Vector2(i == pShow - 1 ? -14 : -3, -38), pill: true);
+            }
+
+            UiTheme.CreateText("T2", left.transform, "2. 选择杂谈话题（自动模拟零配置即玩）", 13.5f, UiTheme.TextPrimary,
+                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -106), new Vector2(-14, -80));
+
+            for (int i = 0; i < LiveTalkShowModule.Topics.Length; i++)
+            {
+                int idx = i;
+                bool sel = _selectedTalkTopicIdx == idx;
+                float topY = -112f - i * 38f;
+                UiTheme.CreateButton($"Topic_{i}", left.transform, LiveTalkShowModule.Topics[i], 12.5f,
+                    sel ? UiTheme.AccentIndigo : UiTheme.BgInset,
+                    sel ? Color.white : UiTheme.TextSecondary,
+                    () => { _selectedTalkTopicIdx = idx; SelectTab(1); },
+                    new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, topY - 32f), new Vector2(-14, topY), pill: true);
+            }
+
+            UiTheme.CreateButton("AutoTalkBtn", left.transform,
+                $"[开播] 开始自动杂谈直播（{hostNick}）", 14f, UiTheme.GetPrimaryAccent(), Color.white,
+                () =>
+                {
+                    var res = LiveTalkShowModule.RunAutoTalkShow(host, _selectedTalkTopicIdx);
+                    SelectTab(1);
+                    for (int i = 0; i < res.Danmaku.Count; i++)
+                        _pendingBullets.Enqueue(res.Danmaku[i]);
+                },
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -396), new Vector2(-14, -350), pill: true);
+
+            // Unified AI Ecosystem shortcut button
+            bool aiOn = AiEcosystemEngine.CanUseAi(AiRole.PlayerVoice, isAutoTrigger: false);
+            UiTheme.CreateButton("OpenAiEcoBtn", left.transform,
+                aiOn
+                    ? $"[AI 已接入] {MatchCenterConfig.TalkAiModel.Value} · 点此进入 AI 生态配置"
+                    : "[AI 设置] 配置 OpenAI / DeepSeek / Ollama 与接入深度",
+                12f, aiOn ? new Color(0.14f, 0.45f, 0.36f, 0.95f) : UiTheme.BgCard, Color.white,
+                () => SelectTab(5),
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -442), new Vector2(-14, -408), pill: true);
+
+            var infoBox = UiTheme.CreatePanel("TalkInfo", left.transform, UiTheme.BgInset,
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 14), new Vector2(-14, -454), rounded: true);
+            UiTheme.CreateText("Inf", infoBox.transform,
+                "• 自动杂谈：一键模拟多轮水友 Q&A、弹幕互动与随机爆梗切片，零 VRS、稳涨 PR 与礼物打赏。\n" +
+                "• 先定后果再写文案：右侧发送自由提问后，AI（或本地引擎）会先裁定本次回应带来的 PR / 礼物 / 士气 / 热度后果，再由选手说出自然回复与 4 条实时水友弹幕！",
+                12.5f, UiTheme.TextSecondary, TextAlignmentOptions.TopLeft, FontStyles.Normal, true,
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(12, 10), new Vector2(-12, -10));
+
+            // Right Column (64%): Live Viewer Banner + Danmaku Stage + Live Chat Transcript + Free Chat Input Bar
+            var right = UiTheme.CreatePanel("TalkRight", body, UiTheme.BgPanel,
+                new Vector2(0.36f, 0), new Vector2(1, 1), new Vector2(8, 0), Vector2.zero, rounded: true);
+            UiTheme.AddBorderOutline(right.gameObject, UiTheme.BorderSubtle);
+
+            // Top danmaku stream monitor (116px tall) with live viewer count & gift telemetry
+            var dStage = UiTheme.CreatePanel("TalkDanmaku", right.transform, new Color(0.045f, 0.050f, 0.165f, 1f),
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -126), new Vector2(-14, -12), rounded: true);
+            dStage.gameObject.AddComponent<RectMask2D>();
+            UiTheme.AddBorderOutline(dStage.gameObject, UiTheme.BorderSubtle);
+            _danmakuStage = dStage.rectTransform;
+
+            UiTheme.CreateText("TalkLiveTop", dStage.transform,
+                $"<color=#F43F5E>● LIVE</color>  主播：<b>{hostNick}</b>  ·  在线观众 <b>{LiveTalkShowModule.LiveViewers:N0}</b>  ·  热度 <b>{LiveTalkShowModule.SessionHype}%</b>  ·  本场打赏 <color=#2FD07C>+${LiveTalkShowModule.SessionGifts:N0}</color>",
+                12.5f, UiTheme.TextPrimary, TextAlignmentOptions.TopLeft, FontStyles.Bold, false,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(12, -26), new Vector2(-12, -6));
+
+            string statusMsg = !string.IsNullOrEmpty(LiveTalkShowModule.LastAiStatus)
+                ? LiveTalkShowModule.LastAiStatus
+                : (aiOn ? $"● AI 选手已就绪（{MatchCenterConfig.TalkAiModel.Value}）· 下方发送弹幕触发先定后果再回复" : "● 本地互动模式就绪 · 下方可直接发送水友问题与选手互动");
+            UiTheme.CreateText("TalkStat", dStage.transform, statusMsg, 12f, UiTheme.TextSecondary,
+                TextAlignmentOptions.BottomLeft, FontStyles.Normal, false,
+                new Vector2(0, 0), new Vector2(1, 0), new Vector2(12, 6), new Vector2(-12, 26));
+
+            // Transcript scroll area
+            UiTheme.CreateVerticalScroll("TalkTranscript", right.transform,
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 68), new Vector2(-14, -134), out var tList, spacing: 8f, pad: 6);
+
+            if (LiveTalkShowModule.Transcript.Count == 0)
+            {
+                var empty = UiTheme.CreatePanel("TEmpty", tList, UiTheme.BgInset, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
+                UiTheme.SetRowHeight(empty.gameObject, 64f);
+                UiTheme.CreateText("L", empty.transform, "点击左侧「开始自动杂谈直播」，或在下方输入框直接发弹幕和选手聊天！", 13.5f, UiTheme.TextMuted, TextAlignmentOptions.Center);
+            }
+            else
+            {
+                for (int i = 0; i < LiveTalkShowModule.Transcript.Count; i++)
+                {
+                    var line = LiveTalkShowModule.Transcript[i];
+                    Color rowBg = line.IsSystem ? UiTheme.BgHeaderBand : (line.IsPlayer ? new Color(0.13f, 0.15f, 0.44f, 0.96f) : UiTheme.BgInset);
+                    var row = UiTheme.CreatePanel($"TL_{i}", tList, rowBg, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
+                    bool hasDelta = !string.IsNullOrEmpty(line.DeltaBadges);
+                    int approxLines = Math.Max(1, (line.Text.Length / 42) + 1) + (hasDelta ? 1 : 0);
+                    UiTheme.SetRowHeight(row.gameObject, Math.Max(46f, 26f + approxLines * 20f));
+
+                    string badge = line.IsAiGenerated ? " <color=#2FD07C>[AI]</color>" : "";
+                    string deltaLine = hasDelta ? $"\n<size=11.5><color=#2FD07C>[后果裁决] {line.DeltaBadges}</color></size>" : "";
+                    Color spkCol = line.IsSystem ? UiTheme.Gold : (line.IsPlayer ? UiTheme.AccentCyan : UiTheme.TextSecondary);
+                    UiTheme.CreateText("Txt", row.transform, $"<b><color=#{ColorUtility.ToHtmlStringRGB(spkCol)}>{line.Speaker}{badge}</color></b>：{line.Text}{deltaLine}",
+                        13.5f, UiTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Normal, true,
+                        new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 6), new Vector2(-14, -6));
+                }
+            }
+            UiTheme.ForceRebuildLayout(tList);
+
+            // Bottom free-chat input bar
+            _talkPromptInput = UiTheme.CreateInputField("TalkInput", right.transform,
+                aiOn ? $"向 {hostNick} 发送自由对话（AI 先定后果再实时回复）..." : $"输入水友弹幕/问题与 {hostNick} 互动（可在 AI 生态配置接入真实大模型）...",
+                _talkPromptDraft ?? "", 13.5f, new Vector2(0, 0), new Vector2(1, 0), new Vector2(14, 14), new Vector2(-146, 56));
+
+            var sendBtn = UiTheme.CreateButton("TalkSendBtn", right.transform,
+                LiveTalkShowModule.IsAiBusy ? "生成中..." : (aiOn ? "发送 (AI)" : "发送互动"),
+                13.5f, LiveTalkShowModule.IsAiBusy ? UiTheme.BgInset : UiTheme.GetPrimaryAccent(), Color.white,
+                () =>
+                {
+                    if (LiveTalkShowModule.IsAiBusy) return;
+                    string msg = _talkPromptInput?.text;
+                    if (string.IsNullOrWhiteSpace(msg)) return;
+                    _talkPromptDraft = "";
+                    _talkPromptInput = null;
+                    if (LiveTalkShowModule.SendFreeChat(host, msg, bullets =>
+                    {
+                        if (!NativeShellIntegration.IsInCareerScene() || !IsOpen || _activeTab != 1 || _liveSubMode != 1) return;
+                        SelectTab(1);
+                        if (bullets != null)
+                            for (int i = 0; i < bullets.Count; i++)
+                                _pendingBullets.Enqueue(bullets[i]);
+                    }))
+                    {
+                        if (LiveTalkShowModule.IsAiBusy)
+                        {
+                            SelectTab(1);
+                            _pendingBullets.Enqueue(($"[水友] {msg.Trim()}", UiTheme.AccentCyan));
+                        }
+                    }
+                },
+                new Vector2(1, 0), new Vector2(1, 0), new Vector2(-136, 14), new Vector2(-14, 56), pill: true);
+            sendBtn.interactable = !LiveTalkShowModule.IsAiBusy;
+        }
+
+        // ---------------------------------------------------------------------
+        // MODE 2: LIVE LADDER STREAM — REAL IN-GAME BO1 MATCH VS 1-2★ CS2 PUG TEAM
+        // ---------------------------------------------------------------------
+        private void BuildRealLadderSubTab(Transform body, List<DataPlayer> players)
+        {
+            var left = UiTheme.CreatePanel("LadderLeft", body, UiTheme.BgPanel,
+                new Vector2(0, 0), new Vector2(0.41f, 1), Vector2.zero, new Vector2(-8, 0), rounded: true);
+            UiTheme.AddBorderOutline(left.gameObject, UiTheme.BorderSubtle);
+
+            var mainIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var ms = GlobalValues.DataTeam?.MainSquad;
+                if (ms != null)
+                    for (int i = 0; i < ms.Count; i++)
+                        mainIds.Add(ms.get_Item(i));
+            }
+            catch { }
+
+            int pickedCnt = players.Count(p => _selectedStreamPlayerIds.Contains(p.Id));
+            UiTheme.CreateText("LTitle", left.transform,
+                $"1. 选择实际出战选手（已选 {pickedCnt}/5 人 · 不足 5 人自动匹配路人队友）", 13f, UiTheme.TextPrimary,
+                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -36), new Vector2(-14, -8));
+
+            UiTheme.CreateVerticalScroll("LadderPlayerScroll", left.transform,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(12, -238), new Vector2(-12, -42), out var pList, spacing: 5f, pad: 4);
 
             foreach (var p in players)
             {
                 bool picked = _selectedStreamPlayerIds.Contains(p.Id);
                 bool streamedToday = ProLifeEngine.HasStreamedToday(p.Id);
-                var rec = LifeStateStore.GetOrCreatePlayer(p.Id);
-                string fatigueWarn = rec.ConsecutiveDays >= 2 ? $"  <color=#EF4444>连播{rec.ConsecutiveDays}天</color>" : "";
-                string doneTag = streamedToday ? " <color=#9896B8>[今日已播]</color>" : "";
+                string squadTag = mainIds.Contains(p.Id) ? "<color=#38BDF8>[首发]</color>" : "<color=#9896B8>[替补]</color>";
+                string doneTag = streamedToday ? " <color=#F59E0B>[今日已播]</color>" : "";
 
-                var row = UiTheme.CreatePanel("Pick_" + p.Id, pList, picked ? UiTheme.AccentIndigo : UiTheme.BgInset,
+                var row = UiTheme.CreatePanel("LPick_" + p.Id, pList, picked ? UiTheme.AccentIndigo : UiTheme.BgInset,
                     Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
-                UiTheme.SetRowHeight(row.gameObject, 42f);
+                UiTheme.SetRowHeight(row.gameObject, 38f);
 
                 var btn = row.gameObject.AddComponent<Button>();
                 btn.targetGraphic = row;
                 string pid = p.Id;
-                btn.onClick.AddListener((UnityEngine.Events.UnityAction)(() =>
+                UiTheme.BindButtonClick(btn, () =>
                 {
                     if (_selectedStreamPlayerIds.Contains(pid))
                     {
-                        if (_selectedStreamPlayerIds.Count > 1) _selectedStreamPlayerIds.Remove(pid);
+                        if (_selectedStreamPlayerIds.Count > 1)
+                        {
+                            _selectedStreamPlayerIds.Remove(pid);
+                            _ladderLaunchNotice = "";
+                        }
                     }
                     else
                     {
-                        _selectedStreamPlayerIds.Add(pid);
+                        if (_selectedStreamPlayerIds.Count >= 5)
+                        {
+                            _ladderLaunchNotice = "每场天梯最多选择 5 名俱乐部选手出战，请先取消 1 名再切换。";
+                        }
+                        else
+                        {
+                            _selectedStreamPlayerIds.Add(pid);
+                            _ladderLaunchNotice = "";
+                        }
                     }
                     SelectTab(1);
-                }));
+                }, "LadderPick_" + pid);
 
                 UiTheme.CreateText("Lbl", row.transform,
-                    $"{(picked ? "✓ " : "○ ")}<b>{p.Nick}</b>   PR {p._prRating} · Form {p.Form}{fatigueWarn}{doneTag}",
-                    13f, Color.white, TextAlignmentOptions.MidlineLeft, FontStyles.Normal, false,
-                    new Vector2(0, 0), new Vector2(1, 1), new Vector2(12, 0), new Vector2(-10, 0));
+                    $"{(picked ? "[已选] " : "[  ] ")}{squadTag} <b>{p.Nick}</b>  PR {p._prRating} · Form {p.Form}{doneTag}",
+                    12.5f, Color.white, TextAlignmentOptions.MidlineLeft, FontStyles.Normal, false,
+                    new Vector2(0, 0), new Vector2(1, 1), new Vector2(10, 0), new Vector2(-10, 0));
             }
             UiTheme.ForceRebuildLayout(pList);
 
-            UiTheme.CreateButton("FiveStackBtn", left.transform, "全队五排整活车队", 12.5f, UiTheme.BgCard, UiTheme.AccentCyan,
+            UiTheme.CreateButton("AllFiveBtn", left.transform, "全队五排车队上播", 12.5f, UiTheme.BgCard, UiTheme.AccentCyan,
                 () =>
                 {
                     _selectedStreamPlayerIds.Clear();
                     foreach (var p in players.Take(5)) _selectedStreamPlayerIds.Add(p.Id);
+                    _ladderLaunchNotice = "";
                     SelectTab(1);
                 },
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -352), new Vector2(-14, -320), pill: true);
+                new Vector2(0, 1), new Vector2(0.5f, 1), new Vector2(14, -276), new Vector2(-4, -244), pill: true);
 
-            UiTheme.CreateText("PlatLbl", left.transform, "选择天梯平台", 13f, UiTheme.TextSecondary,
-                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(16, -382), new Vector2(-16, -358));
-
-            BuildPlatformBtn(left.transform, "FACEIT FPL", StreamPlatform.FaceitFpl, 0);
-            BuildPlatformBtn(left.transform, "完美平台", StreamPlatform.PerfectWorld, 1);
-            BuildPlatformBtn(left.transform, "5EPL", StreamPlatform.FiveEpl, 2);
-
-            UiTheme.CreateText("DurLbl", left.transform, "直播时长（通宵 6h 显著增加掉状态风险）", 13f, UiTheme.TextSecondary,
-                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(16, -454), new Vector2(-16, -430));
-
-            BuildDurationBtn(left.transform, "轻量 2h", 2, 0);
-            BuildDurationBtn(left.transform, "冲榜 4h", 4, 1);
-            BuildDurationBtn(left.transform, "通宵 6h", 6, 2);
-
-            var chosenPlayers = players.Where(p => _selectedStreamPlayerIds.Contains(p.Id)).ToList();
-            bool anyStreamed = chosenPlayers.Any(p => ProLifeEngine.HasStreamedToday(p.Id));
-            var startBtn = UiTheme.CreateButton("StartStreamBtn", left.transform,
-                anyStreamed ? "所选队员今日已开播（推进一天后可再播）" : $"开启直播打天梯 ({chosenPlayers.Count}人 · {_selectedHours}h)",
-                14.5f, anyStreamed ? UiTheme.BgInset : UiTheme.AccentCrimson,
-                anyStreamed ? UiTheme.TextMuted : Color.white,
+            UiTheme.CreateButton("SoloOneBtn", left.transform, "单排（仅留 1 人 + 4 路人）", 12f, UiTheme.BgCard, UiTheme.TextSecondary,
                 () =>
                 {
-                    if (anyStreamed || chosenPlayers.Count == 0) return;
+                    var keep = players.FirstOrDefault(p => _selectedStreamPlayerIds.Contains(p.Id)) ?? players.FirstOrDefault();
+                    _selectedStreamPlayerIds.Clear();
+                    if (keep != null) _selectedStreamPlayerIds.Add(keep.Id);
+                    _ladderLaunchNotice = "";
+                    SelectTab(1);
+                },
+                new Vector2(0.5f, 1), new Vector2(1, 1), new Vector2(4, -276), new Vector2(-14, -244), pill: true);
+
+            // 2. Real CS2 Ladder Queue Selector (Premier 25k+ vs FACEIT Lvl 10) with Emblem Preview
+            UiTheme.CreateText("QTitle", left.transform, "2. 选择高分 CS2 匹配池（1-2★ 路人 + 概率撞车现役职业哥）", 13f, UiTheme.TextPrimary,
+                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -310), new Vector2(-14, -284));
+
+            BuildQueueOptionCard(left.transform, LadderQueueType.Cs2Premier25k,
+                "CS2 Premier 优先模式 · 25,000+",
+                "红/金分段徽章 · 1-2★ 高分路人 · 概率撞车其他战队职业选手",
+                LadderPugMatchModule.GetPremierBadgeSprite(false), -316f);
+
+            BuildQueueOptionCard(left.transform, LadderQueueType.FaceitLevel10,
+                "FACEIT Level 10 车队 · 3000 ELO",
+                "FACEIT 10 级橙环 · 高分五排车队 · 概率撞车职业单排/双排",
+                LadderPugMatchModule.GetFaceitLevel10Sprite(), -392f);
+
+            var chosenPlayers = players.Where(p => _selectedStreamPlayerIds.Contains(p.Id)).Take(5).ToList();
+            int fillCount = Math.Max(0, 5 - chosenPlayers.Count);
+            string lineupPreview = chosenPlayers.Count == 5
+                ? $"实际出战五人：{string.Join(" / ", chosenPlayers.Select(x => x.Nick))}"
+                : $"实际出战：{string.Join(" / ", chosenPlayers.Select(x => x.Nick))} + {fillCount} 名随机 1-2★ 路人队友";
+
+            UiTheme.CreateText("LineupPrev", left.transform, lineupPreview, 12f, UiTheme.AccentCyan,
+                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -490), new Vector2(-14, -466));
+
+            // Primary CTA: LAUNCH REAL IN-GAME MATCH!
+            UiTheme.CreateButton("LaunchRealLadderBtn", left.transform,
+                $"[开战] 按以上阵容进入真实比赛 (BO1 / 零 VRS)", 13.5f, UiTheme.GetPrimaryAccent(), Color.white,
+                () =>
+                {
+                    if (!LadderPugMatchModule.LaunchRealLadderMatch(_selectedLadderQueue, chosenPlayers, out string err))
+                    {
+                        _ladderLaunchNotice = err ?? "无法进入比赛。";
+                        SelectTab(1);
+                    }
+                },
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -544), new Vector2(-14, -494), pill: true);
+
+            // Secondary button: Fast Text-Sim Fallback (no 3D scene load)
+            UiTheme.CreateButton("QuickSimLadderBtn", left.transform,
+                "[快播] 快速弹幕模拟天梯（不切比赛场景，适合快速刷 PR）", 12.5f, UiTheme.BgCard, UiTheme.TextSecondary,
+                () =>
+                {
+                    if (chosenPlayers.Count == 0) return;
                     _activeStream = ProLifeEngine.RunLadderStream(chosenPlayers, _selectedPlatform, _selectedHours);
                     SelectTab(1);
                     StartStreamPlayback(_activeStream);
                 },
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -548), new Vector2(-14, -502), pill: true);
-            startBtn.interactable = !anyStreamed && chosenPlayers.Count > 0;
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -588), new Vector2(-14, -552), pill: true);
 
-            var caseBox = UiTheme.CreatePanel("CaseBox", left.transform, UiTheme.BgInset,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 14), new Vector2(-14, -562), rounded: true);
-            UiTheme.AddBorderOutline(caseBox.gameObject, UiTheme.Gold, 1f);
+            if (!string.IsNullOrEmpty(_ladderLaunchNotice))
+            {
+                UiTheme.CreateText("ErrNote", left.transform, _ladderLaunchNotice, 12f, UiTheme.LossRed,
+                    TextAlignmentOptions.TopLeft, FontStyles.Bold, true,
+                    new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 6), new Vector2(-14, -594));
+            }
 
-            UiTheme.CreateText("CTitle", caseBox.transform, "直播间开箱整活（纯娱乐 · 出金翻倍礼物 / 连黑红温）", 13.5f, UiTheme.Gold,
-                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(12, -34), new Vector2(-12, -6));
-
-            string hostNick = chosenPlayers.Count > 0 ? chosenPlayers[0].Nick : "选手";
-            UiTheme.CreateButton("Case10", caseBox.transform, "10连开箱 (-$500)", 13f, UiTheme.AccentIndigo, Color.white,
-                () =>
-                {
-                    _lastCaseResult = ProLifeEngine.RunCaseOpening(chosenPlayers.FirstOrDefault(), 10);
-                    SelectTab(1);
-                    EnqueueCaseDanmaku(_lastCaseResult);
-                },
-                new Vector2(0, 1), new Vector2(0.5f, 1), new Vector2(12, -80), new Vector2(-6, -40), pill: true);
-
-            UiTheme.CreateButton("Case50", caseBox.transform, "50连爆肝 (-$2,000)", 13f, UiTheme.Gold, new Color(0.10f, 0.08f, 0.16f, 1f),
-                () =>
-                {
-                    _lastCaseResult = ProLifeEngine.RunCaseOpening(chosenPlayers.FirstOrDefault(), 50);
-                    SelectTab(1);
-                    EnqueueCaseDanmaku(_lastCaseResult);
-                },
-                new Vector2(0.5f, 1), new Vector2(1f, 1), new Vector2(6, -80), new Vector2(-12, -40), pill: true);
-
-            string caseText = _lastCaseResult != null
-                ? $"【上次开箱：{hostNick}】{_lastCaseResult.Headline}\n出货统计：金 {_lastCaseResult.Golds} · 红 {_lastCaseResult.Reds} · 粉 {_lastCaseResult.Pinks} · 紫 {_lastCaseResult.Purples} · 蓝 {_lastCaseResult.Blues}  |  打赏 +${_lastCaseResult.BonusGiftIncome:N0}"
-                : $"由当前首位选中选手（{hostNick}）现场直播开箱，弹幕实时互动！";
-            UiTheme.CreateText("CaseRes", caseBox.transform, caseText, 12.5f, UiTheme.TextSecondary,
-                TextAlignmentOptions.TopLeft, FontStyles.Normal, true,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(12, 10), new Vector2(-12, -88));
-
-            var right = UiTheme.CreatePanel("BroadcastMonitor", _contentHost, UiTheme.BgPanel,
-                new Vector2(0.38f, 0), new Vector2(1f, 1), new Vector2(8, 0), Vector2.zero, rounded: true);
-            UiTheme.AddBorderOutline(right.gameObject, UiTheme.BorderSubtle, 1f);
+            // Right Column (59%): Broadcast Monitor + Real Match Info & Settlement
+            var right = UiTheme.CreatePanel("LadderRight", body, UiTheme.BgPanel,
+                new Vector2(0.41f, 0), new Vector2(1, 1), new Vector2(8, 0), Vector2.zero, rounded: true);
+            UiTheme.AddBorderOutline(right.gameObject, UiTheme.BorderSubtle);
 
             var topStrip = UiTheme.CreatePanel("LiveStrip", right.transform, UiTheme.BgInset,
                 new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -52), new Vector2(-14, -12), rounded: true);
             _streamHeaderTxt = UiTheme.CreateText("LiveHdr", topStrip.transform,
                 _activeStream != null
-                    ? $"<color=#22C55E>● 回放结算</color>   【{_activeStream.PlatformName}】 {string.Join(" / ", _activeStream.PlayerNicks)}  ·  {_activeStream.MapName}  |  峰值观众 {_activeStream.PeakViewers:N0}"
-                    : "<color=#9896B8>● 直播间待机中</color>   选择左侧选手并点击“开启直播打天梯”即可开播并观看实时弹幕",
-                14f, UiTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 0), new Vector2(-110, 0));
+                    ? $"<color=#22C55E>● 快速模拟结算</color>   【{_activeStream.PlatformName}】 {string.Join(" / ", _activeStream.PlayerNicks)}  ·  {_activeStream.MapName}  |  峰值观众 {_activeStream.PeakViewers:N0}"
+                    : "<color=#F59E0B>● 实战天梯就绪</color>   点击左侧「进入真实比赛」即可直接载入游戏内 BO1 对局对阵 1-2★ 路人队",
+                13.5f, UiTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 0), new Vector2(-16, 0));
 
-            UiTheme.CreateButton("SkipAnimBtn", topStrip.transform, "直接结算", 12f, UiTheme.BgCard, UiTheme.TextSecondary,
-                () =>
-                {
-                    if (_streamAnimating)
-                    {
-                        _streamAnimating = false;
-                        FinishStreamReadout();
-                    }
-                },
-                new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-98, -14), new Vector2(-10, 14), pill: true);
-
-            var stage = UiTheme.CreatePanel("DanmakuStage", right.transform, new Color(0.068f, 0.064f, 0.145f, 1f),
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -420), new Vector2(-14, -62), rounded: true);
+            var stage = UiTheme.CreatePanel("DanmakuStage", right.transform, new Color(0.045f, 0.050f, 0.165f, 1f),
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -330), new Vector2(-14, -62), rounded: true);
             stage.gameObject.AddComponent<RectMask2D>();
-            UiTheme.AddBorderOutline(stage.gameObject, UiTheme.BorderSubtle, 1f);
+            UiTheme.AddBorderOutline(stage.gameObject, UiTheme.BorderSubtle);
             _danmakuStage = stage.rectTransform;
 
             _streamScoreTxt = UiTheme.CreateText("LiveScore", stage.transform,
                 _activeStream != null
-                    ? $"{_activeStream.MapName}   <b>{_activeStream.OurScore} : {_activeStream.EnemyScore}</b>   （{_activeStream.DurationHours}h · 零 VRS）"
-                    : "CS2 天梯直播间 · 实时弹幕互动区",
-                22f, new Color(0.95f, 0.96f, 1f, 0.25f), TextAlignmentOptions.Center, FontStyles.Bold);
+                    ? $"{_activeStream.MapName}   <b>{_activeStream.OurScore} : {_activeStream.EnemyScore}</b>   （零 VRS）"
+                    : "CS2 天梯实战直播间\n<size=14>真实进入游戏比赛引擎 · 对阵临时 1-2★ 高分路人五排</size>",
+                20f, new Color(0.95f, 0.96f, 1f, 0.34f), TextAlignmentOptions.Center, FontStyles.Bold, true);
 
             var summaryBox = UiTheme.CreatePanel("StreamSummary", right.transform, UiTheme.BgInset,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 14), new Vector2(-14, -432), rounded: true);
-            UiTheme.AddBorderOutline(summaryBox.gameObject, UiTheme.BorderSubtle, 1f);
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 14), new Vector2(-14, -342), rounded: true);
+            UiTheme.AddBorderOutline(summaryBox.gameObject, UiTheme.BorderSubtle);
 
-            UiTheme.CreateText("SumTitle", summaryBox.transform, "本场直播播报与结算面板", 14.5f, UiTheme.AccentCyan,
+            UiTheme.CreateText("SumTitle", summaryBox.transform, "天梯实战机制与结算播报", 14.5f, UiTheme.AccentCyan,
                 TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(16, -38), new Vector2(-16, -8));
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(16, -36), new Vector2(-16, -8));
 
-            _streamSummaryTxt = UiTheme.CreateText("SumBody", summaryBox.transform,
-                _activeStream != null ? string.Join("\n", _activeStream.TickerLines) : BuildIdleStreamTips(),
-                14f, UiTheme.TextPrimary, TextAlignmentOptions.TopLeft, FontStyles.Normal, true,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(16, 14), new Vector2(-16, -44));
+            string bodyText;
+            if (!string.IsNullOrEmpty(LadderPugMatchModule.LastMatchSettlementNotice))
+                bodyText = $"<color=#2FD07C><b>{LadderPugMatchModule.LastMatchSettlementNotice}</b></color>\n\n" + BuildRealLadderRulesText();
+            else if (_activeStream != null)
+                bodyText = string.Join("\n", _activeStream.TickerLines);
+            else
+                bodyText = BuildRealLadderRulesText();
+
+            _streamSummaryTxt = UiTheme.CreateText("SumBody", summaryBox.transform, bodyText,
+                13.5f, UiTheme.TextPrimary, TextAlignmentOptions.TopLeft, FontStyles.Normal, true,
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(16, 14), new Vector2(-16, -42));
         }
 
-        private void BuildPlatformBtn(Transform parent, string label, StreamPlatform plat, int col)
+        private void BuildQueueOptionCard(Transform parent, LadderQueueType queueType, string title, string sub, Sprite emblem, float topY)
         {
-            float w = 1f / 3f;
-            Color bg = _selectedPlatform == plat ? UiTheme.AccentIndigo : UiTheme.BgCard;
-            UiTheme.CreateButton("Plat_" + col, parent, label, 12.5f, bg, UiTheme.TextPrimary,
-                () => { _selectedPlatform = plat; SelectTab(1); },
-                new Vector2(col * w, 1), new Vector2((col + 1) * w, 1),
-                new Vector2(col == 0 ? 14 : 4, -422), new Vector2(col == 2 ? -14 : -4, -386), pill: true);
+            bool sel = _selectedLadderQueue == queueType;
+            var card = UiTheme.CreatePanel($"Queue_{queueType}", parent,
+                sel ? new Color(0.145f, 0.165f, 0.480f, 0.98f) : UiTheme.BgInset,
+                new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, topY - 68f), new Vector2(-14, topY), rounded: true);
+            card.raycastTarget = true;
+            UiTheme.AddBorderOutline(card.gameObject, sel ? UiTheme.GetPrimaryAccent() : UiTheme.BorderSubtle);
+
+            var btn = card.gameObject.AddComponent<Button>();
+            btn.targetGraphic = card;
+            btn.transition = Selectable.Transition.None;
+            UiTheme.BindButtonClick(btn, () => { _selectedLadderQueue = queueType; SelectTab(1); }, $"Queue_{queueType}");
+
+            var icGo = UiTheme.CreateRect("Emblem", card.transform,
+                new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, -24), new Vector2(60, 24));
+            var img = icGo.AddComponent<Image>();
+            img.sprite = emblem;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+
+            UiTheme.CreateText("T", card.transform, title, 13.5f, Color.white,
+                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                new Vector2(0, 0.48f), new Vector2(1, 1), new Vector2(72, 0), new Vector2(-12, -6));
+            UiTheme.CreateText("S", card.transform, sub, 11.5f, UiTheme.TextSecondary,
+                TextAlignmentOptions.MidlineLeft, FontStyles.Normal, false,
+                new Vector2(0, 0), new Vector2(1, 0.50f), new Vector2(72, 6), new Vector2(-12, 0));
         }
 
-        private void BuildDurationBtn(Transform parent, string label, int hrs, int col)
-        {
-            float w = 1f / 3f;
-            Color bg = _selectedHours == hrs ? (hrs >= 6 ? UiTheme.AccentCrimson : UiTheme.AccentIndigo) : UiTheme.BgCard;
-            UiTheme.CreateButton("Dur_" + col, parent, label, 12.5f, bg, UiTheme.TextPrimary,
-                () => { _selectedHours = hrs; SelectTab(1); },
-                new Vector2(col * w, 1), new Vector2((col + 1) * w, 1),
-                new Vector2(col == 0 ? 14 : 4, -494), new Vector2(col == 2 ? -14 : -4, -458), pill: true);
-        }
+        private static string BuildRealLadderRulesText() =>
+            "• <b>真实进比赛 + 实况弹幕浮层</b>：直接调用 3D 比赛引擎进入 BO1 实战，并自动在顶部挂载实时滚动弹幕与在线观众人数浮层（右上角可一键开关，支持接入 AI 观众根据场上击杀/残局/比分动态发弹幕）。\n" +
+            "• <b>校准后的真 1-2★ 高分路人对手</b>：按游戏真实 1-20 属性刻度生成（枪法 5.6–8.0 / 道具战术配合 3.0–5.2，对比 5★ 职业哥 16–20），采用真实 CS2 命名与 Premier/FACEIT 徽章，绝不再出现路人暴打职业哥。\n" +
+            "• <b>赛后自动结算与彻底清理</b>：打完返回生涯自动结算观众峰值、礼物打赏与 PR 涨幅（<b>零 VRS 变动</b>，同一天多次开播掉状态），立即删除临时路人队与临时假人，绝不污染存档！";
 
         private void StartStreamPlayback(StreamSessionResult res)
         {
@@ -582,15 +1282,6 @@ namespace EM.MatchCenterAndLife
                 _pendingBullets.Enqueue(b);
             if (_streamSummaryTxt != null)
                 _streamSummaryTxt.text = $"[正在直播] {string.Join(" / ", res.PlayerNicks)} 正在 {res.PlatformName} 激战 {res.MapName}...\n弹幕正在涌入直播间，稍后自动结算 PR、粉丝打赏与熬夜状态影响！";
-        }
-
-        private void EnqueueCaseDanmaku(CaseOpenResult res)
-        {
-            if (res == null) return;
-            _bulletSpawnTimer = 0.05f;
-            for (int r = 0; r < 2; r++)
-                foreach (var b in res.BurstDanmaku)
-                    _pendingBullets.Enqueue(b);
         }
 
         private void FinishStreamReadout()
@@ -607,10 +1298,11 @@ namespace EM.MatchCenterAndLife
         private void SpawnDanmakuBullet(string text, Color color)
         {
             if (_danmakuStage == null) return;
-            float stageW = Math.Max(780f, _danmakuStage.rect.width);
-            float stageH = Math.Max(300f, _danmakuStage.rect.height);
-            int lane = _nextLane++ % 6;
-            float y = -28f - lane * ((stageH - 48f) / 6f);
+            float stageW = Math.Max(520f, _danmakuStage.rect.width);
+            float stageH = _danmakuStage.rect.height > 48f ? _danmakuStage.rect.height : 130f;
+            int lanes = Math.Clamp((int)((stageH - 20f) / 30f), 2, 6);
+            int lane = _nextLane++ % lanes;
+            float y = -20f - lane * ((stageH - 36f) / lanes);
 
             var go = new GameObject("Bullet");
             var rt = go.AddComponent<RectTransform>();
@@ -619,14 +1311,14 @@ namespace EM.MatchCenterAndLife
             rt.anchorMax = new Vector2(0, 1);
             rt.pivot = new Vector2(0, 0.5f);
             float estWidth = Math.Clamp(text.Length * 18f + 40f, 180f, 680f);
-            rt.sizeDelta = new Vector2(estWidth, 34f);
+            rt.sizeDelta = new Vector2(estWidth, 32f);
             rt.anchoredPosition = new Vector2(stageW + 20f, y);
 
             var tmp = go.AddComponent<TextMeshProUGUI>();
             var font = UiTheme.GetFont();
             if (font != null) tmp.font = font;
             tmp.text = text;
-            tmp.fontSize = 16.5f;
+            tmp.fontSize = 15.5f;
             tmp.fontStyle = FontStyles.Bold;
             tmp.color = color;
             tmp.alignment = TextAlignmentOptions.MidlineLeft;
@@ -652,15 +1344,6 @@ namespace EM.MatchCenterAndLife
                 if (_activeBullets[i].Rt != null)
                     UnityEngine.Object.Destroy(_activeBullets[i].Rt.gameObject);
             _activeBullets.Clear();
-        }
-
-        private static string BuildIdleStreamTips()
-        {
-            var st = LifeStateStore.Current;
-            return $"· 累计直播/内容净收益：${st.TotalStreamRevenue:N0}   ·   累计开箱：{st.TotalCasesOpened} 个（出金 {st.TotalGoldDrops} 次）\n" +
-                   "· 机制说明：直播打天梯与开箱整活【绝不产生 VRS 积分】，可稳定提升选手 PR 知名度与俱乐部打赏收益。\n" +
-                   "· 熬夜惩罚：单日通宵 6h、或连续 3 天及以上直播，会触发疲劳掉状态（降低 Form 并可能影响心态）。\n" +
-                   "· 彩蛋提示：支持单排、双排或全队五排整活车队；若大赛临近或队内有特殊跨界选手，弹幕会动态玩梗！";
         }
 
         // =====================================================================
@@ -689,7 +1372,7 @@ namespace EM.MatchCenterAndLife
                                : "<color=#9896B8>提示：签约任意公益类赞助商可激活 +50% PR 联动</color>");
             BuildActivityCard(cardsRow.transform, 0, "公益慈善表演赛", cDesc, UiTheme.Gold,
                 cCd > 0 ? $"冷却中（还剩 {cCd} 天）" : "举办慈善表演赛", cCd == 0,
-                () => { _lastActivityOutcome = ProLifeEngine.RunCharityShowmatch(); SelectTab(2); });
+                () => { _lastActivityOutcome = ProLifeEngine.RunCharityShowmatch(); SelectTab(3); });
 
             int sCd = Math.Max(0, 10 - LifeStateStore.DaysSince(st.LastShowmatchDate, today));
             string sDesc = "受邀参加主播/退役名宿全明星整活表演赛（全员大狙、混编赛、让枪娱乐局等）。\n\n" +
@@ -700,7 +1383,7 @@ namespace EM.MatchCenterAndLife
                            "· 冷却周期：每 10 天一次";
             BuildActivityCard(cardsRow.transform, 1, "主播 & 名宿跨界娱乐赛", sDesc, UiTheme.AccentIndigo,
                 sCd > 0 ? $"冷却中（还剩 {sCd} 天）" : "接受跨界表演赛邀请", sCd == 0,
-                () => { _lastActivityOutcome = ProLifeEngine.RunCelebrityShowmatch(); SelectTab(2); });
+                () => { _lastActivityOutcome = ProLifeEngine.RunCelebrityShowmatch(); SelectTab(3); });
 
             int dCd = Math.Max(0, 5 - LifeStateStore.DaysSince(st.LastOneVOneDate, today));
             var duelPlayer = players.FirstOrDefault(p => p.Id == _selectedDuelPlayerId) ?? players.FirstOrDefault();
@@ -780,10 +1463,10 @@ namespace EM.MatchCenterAndLife
                 var b = row.gameObject.AddComponent<Button>();
                 b.targetGraphic = row;
                 string pid = p.Id;
-                b.onClick.AddListener((UnityEngine.Events.UnityAction)(() => { _selectedDuelPlayerId = pid; SelectTab(2); }));
+                UiTheme.BindButtonClick(b, () => { _selectedDuelPlayerId = pid; SelectTab(3); }, "DuelPick_" + pid);
 
                 UiTheme.CreateText("L", row.transform,
-                    $"{(isSel ? "▶ " : "")}<b>{p.Nick}</b>   Form {p.Form} · PR {p._prRating}",
+                    $"{(isSel ? "▸ " : "")}<b>{p.Nick}</b>   Form {p.Form} · PR {p._prRating}",
                     13f, Color.white, TextAlignmentOptions.MidlineLeft, FontStyles.Normal, false,
                     new Vector2(0, 0), new Vector2(1, 1), new Vector2(12, 0), new Vector2(-10, 0));
             }
@@ -793,143 +1476,9 @@ namespace EM.MatchCenterAndLife
             var btn = UiTheme.CreateButton("RunDuel", card.transform,
                 cooldown > 0 ? $"冷却中（还剩 {cooldown} 天）" : $"派出 {selected?.Nick ?? "选手"} 打 1v1",
                 14f, canRun ? UiTheme.AccentCrimson : UiTheme.BgInset, canRun ? Color.white : UiTheme.TextMuted,
-                () => { _lastActivityOutcome = ProLifeEngine.RunOneVOneDuel(selected); SelectTab(2); },
+                () => { _lastActivityOutcome = ProLifeEngine.RunOneVOneDuel(selected); SelectTab(3); },
                 new Vector2(0, 0), new Vector2(1, 0), new Vector2(18, 16), new Vector2(-18, 60), pill: true);
             btn.interactable = canRun;
-        }
-
-        // =====================================================================
-        // TAB 3: PRE-MATCH STANCE + DOCUMENTARY / VOICE COMMS + LIFE LOG
-        // =====================================================================
-        private void BuildMediaAndStanceTab()
-        {
-            var today = LifeStateStore.GetGameDate();
-            var st = LifeStateStore.Current;
-            var nextMatch = ProLifeEngine.FindNextUpcomingUserMatch();
-
-            var left = UiTheme.CreateRect("MediaLeft", _contentHost,
-                new Vector2(0, 0), new Vector2(0.56f, 1), Vector2.zero, new Vector2(-8, 0));
-
-            var stanceCard = UiTheme.CreatePanel("StanceCard", left.transform, UiTheme.BgPanel,
-                new Vector2(0, 0.54f), new Vector2(1, 1), Vector2.zero, Vector2.zero, rounded: true);
-            UiTheme.AddBorderOutline(stanceCard.gameObject, UiTheme.AccentIndigo, 1.2f);
-
-            UiTheme.CreateText("STitle", stanceCard.transform, "赛前舆论表态（完赛自动结算 · 邮件反馈）", 16f, UiTheme.Gold,
-                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(18, -42), new Vector2(-18, -10));
-
-            string matchDesc;
-            string oppName = "对手";
-            string tourName = "正赛";
-            if (nextMatch != null)
-            {
-                DataTeam t1 = null, t2 = null;
-                DataTournament tour = null;
-                try { t1 = DataTeams.Get(nextMatch.Team1Id); } catch { }
-                try { t2 = DataTeams.Get(nextMatch.Team2Id); } catch { }
-                try { tour = DataTournaments.Get(nextMatch.TournamentId); } catch { }
-                oppName = nextMatch.Team1Id == GlobalValues.TeamId ? (t2?.Name ?? "对手") : (t1?.Name ?? "对手");
-                tourName = tour?.Name ?? "正赛";
-                matchDesc = $"下一场正赛：<b>{t1?.Name ?? "TBD"}  vs  {t2?.Name ?? "TBD"}</b>\n赛事：{tourName}（{nextMatch.SeriesType} · {nextMatch.Date.Year}-{nextMatch.Date.Month:D2}-{nextMatch.Date.Day:D2}）";
-            }
-            else
-            {
-                matchDesc = "当前暂无已排期的下一场正式比赛（进入赛事赛程后将自动识别）。";
-            }
-
-            string pendingText = st.PendingStance != null
-                ? $"\n<color=#22C55E>当前已锁定表态：{FormatStanceName(st.PendingStance.Kind)}（对阵 {st.PendingStance.OpponentName}）</color>"
-                : "\n<color=#9896B8>尚未对下一场正式比赛发表赛前表态。</color>";
-
-            UiTheme.CreateText("SInfo", stanceCard.transform,
-                matchDesc + pendingText +
-                "\n\n· <b>放狠话</b>：赢球 PR +5 / Form +3；输球触发「回旋镖」Form -3 但黑红 PR +2。\n" +
-                "· <b>谦虚攒人品</b>：赢球 PR +2 / Form +1；输球稳住口碑补偿 Form +1。\n" +
-                "· <b>发整活梗图</b>：低风险高互动，无论输赢稳涨 PR。",
-                13.5f, UiTheme.TextPrimary, TextAlignmentOptions.TopLeft, FontStyles.Normal, true,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(18, 72), new Vector2(-18, -46));
-
-            bool canDeclare = nextMatch != null;
-            var b1 = UiTheme.CreateButton("BtnTrash", stanceCard.transform, "赛前放狠话", 13.5f,
-                canDeclare ? UiTheme.AccentCrimson : UiTheme.BgInset, canDeclare ? Color.white : UiTheme.TextMuted,
-                () => { if (!canDeclare) return; ProLifeEngine.DeclarePreMatchStance(nextMatch.Id, oppName, tourName, PreMatchStanceKind.TrashTalk); SelectTab(3); },
-                new Vector2(0, 0), new Vector2(0.33f, 0), new Vector2(18, 16), new Vector2(-6, 58), pill: true);
-            b1.interactable = canDeclare;
-
-            var b2 = UiTheme.CreateButton("BtnHumble", stanceCard.transform, "谦虚攒人品", 13.5f,
-                canDeclare ? UiTheme.AccentIndigo : UiTheme.BgInset, canDeclare ? Color.white : UiTheme.TextMuted,
-                () => { if (!canDeclare) return; ProLifeEngine.DeclarePreMatchStance(nextMatch.Id, oppName, tourName, PreMatchStanceKind.Humble); SelectTab(3); },
-                new Vector2(0.33f, 0), new Vector2(0.66f, 0), new Vector2(6, 16), new Vector2(-6, 58), pill: true);
-            b2.interactable = canDeclare;
-
-            var b3 = UiTheme.CreateButton("BtnMeme", stanceCard.transform, "发整活梗图", 13.5f,
-                canDeclare ? UiTheme.WinPill : UiTheme.BgInset, canDeclare ? Color.white : UiTheme.TextMuted,
-                () => { if (!canDeclare) return; ProLifeEngine.DeclarePreMatchStance(nextMatch.Id, oppName, tourName, PreMatchStanceKind.Meme); SelectTab(3); },
-                new Vector2(0.66f, 0), new Vector2(1f, 0), new Vector2(6, 16), new Vector2(-18, 58), pill: true);
-            b3.interactable = canDeclare;
-
-            var docCard = UiTheme.CreatePanel("DocCard", left.transform, UiTheme.BgPanel,
-                new Vector2(0, 0), new Vector2(1, 0.52f), Vector2.zero, new Vector2(0, -10), rounded: true);
-            UiTheme.AddBorderOutline(docCard.gameObject, UiTheme.BorderSubtle, 1f);
-
-            UiTheme.CreateText("DTitle", docCard.transform, "俱乐部内容制作：《队内语音》 / 《大赛纪录片》", 16f, UiTheme.AccentCyan,
-                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(18, -42), new Vector2(-18, -10));
-
-            var (_, _, recentSummary) = ProLifeEngine.SummarizeRecentOfficialForm();
-            int docCd = Math.Max(0, 14 - LifeStateStore.DaysSince(st.LastDocumentaryDate, today));
-            string docText = $"当前素材背景：{recentSummary}\n" +
-                             "连胜/高光期发布可收割百万播放、高额广告分成与大额 PR；连败期发布则会收获满屏“喜剧片”整活热评！\n\n" +
-                             (_lastMediaOutcome != null ? $"<color=#22C55E>{_lastMediaOutcome.Title}</color>\n{_lastMediaOutcome.Body}" : "每 14 天可制作发布一期内容（严格零 VRS 影响）。");
-
-            UiTheme.CreateText("DInfo", docCard.transform, docText, 13.5f, UiTheme.TextPrimary,
-                TextAlignmentOptions.TopLeft, FontStyles.Normal, true,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(18, 72), new Vector2(-18, -46));
-
-            var btnVc = UiTheme.CreateButton("BtnVoiceComms", docCard.transform,
-                docCd > 0 ? $"冷却中 ({docCd}天)" : "发布《队内语音》 (-$1,800)", 13.5f,
-                docCd == 0 ? UiTheme.AccentIndigo : UiTheme.BgInset, docCd == 0 ? Color.white : UiTheme.TextMuted,
-                () => { _lastMediaOutcome = ProLifeEngine.PublishClubDocumentary(isVoiceComms: true); SelectTab(3); },
-                new Vector2(0, 0), new Vector2(0.5f, 0), new Vector2(18, 16), new Vector2(-6, 58), pill: true);
-            btnVc.interactable = docCd == 0;
-
-            var btnDoc = UiTheme.CreateButton("BtnDoc", docCard.transform,
-                docCd > 0 ? $"冷却中 ({docCd}天)" : "发布《战队纪录片》 (-$3,500)", 13.5f,
-                docCd == 0 ? UiTheme.AccentCyan : UiTheme.BgInset, docCd == 0 ? new Color(0.08f, 0.10f, 0.18f, 1f) : UiTheme.TextMuted,
-                () => { _lastMediaOutcome = ProLifeEngine.PublishClubDocumentary(isVoiceComms: false); SelectTab(3); },
-                new Vector2(0.5f, 0), new Vector2(1f, 0), new Vector2(6, 16), new Vector2(-18, 58), pill: true);
-            btnDoc.interactable = docCd == 0;
-
-            var right = UiTheme.CreatePanel("LogPanel", _contentHost, UiTheme.BgPanel,
-                new Vector2(0.56f, 0), new Vector2(1f, 1), new Vector2(8, 0), Vector2.zero, rounded: true);
-            UiTheme.AddBorderOutline(right.gameObject, UiTheme.BorderSubtle, 1f);
-
-            UiTheme.CreateText("LTitle", right.transform, "俱乐部场外生态历史记录", 16f, UiTheme.TextPrimary,
-                TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(18, -42), new Vector2(-18, -10));
-
-            UiTheme.CreateVerticalScroll("LogScroll", right.transform,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(12, 14), new Vector2(-12, -48), out var logList, spacing: 6f, pad: 4);
-
-            if (st.Logs.Count == 0)
-            {
-                var empty = UiTheme.CreateRect("EmptyLog", logList, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-                UiTheme.SetRowHeight(empty, 80f);
-                UiTheme.CreateText("T", empty.transform, "暂无场外生态记录，开启一次直播、开箱或表演赛即可留下俱乐部编年记录。", 13.5f, UiTheme.TextMuted, TextAlignmentOptions.Center, FontStyles.Normal, true);
-            }
-            else
-            {
-                foreach (var entry in st.Logs)
-                {
-                    var item = UiTheme.CreatePanel("LogItem", logList, UiTheme.BgInset, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
-                    UiTheme.SetRowHeight(item.gameObject, 58f);
-                    UiTheme.CreateText("Txt", item.transform,
-                        $"<color=#8E8CB5>[{entry.Date}]</color>  <color=#F59E0B><b>[{entry.Category}]</b></color>\n{entry.Summary}",
-                        12.5f, UiTheme.TextPrimary, TextAlignmentOptions.MidlineLeft, FontStyles.Normal, true,
-                        new Vector2(0, 0), new Vector2(1, 1), new Vector2(12, 4), new Vector2(-12, -4));
-                }
-            }
-            UiTheme.ForceRebuildLayout(logList);
         }
 
         // =====================================================================

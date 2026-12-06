@@ -4,6 +4,7 @@ using System.Text;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace EM.HullRealizationSupplement
@@ -14,11 +15,28 @@ namespace EM.HullRealizationSupplement
 
         private VrsSupplementDashboard _dashboard;
 
+        private static bool IsAnyInputFieldFocused()
+        {
+            try
+            {
+                var es = EventSystem.current;
+                if (es == null) return false;
+                var sel = es.currentSelectedGameObject;
+                if (sel == null) return false;
+                var tmp = sel.GetComponent<TMP_InputField>();
+                if (tmp != null && tmp.isFocused) return true;
+                var legacy = sel.GetComponent<InputField>();
+                if (legacy != null && legacy.isFocused) return true;
+            }
+            catch { }
+            return false;
+        }
+
         private void Update()
         {
             try
             {
-                if (Input.GetKeyDown(SupplementConfig.DashboardHotkey.Value))
+                if (!IsAnyInputFieldFocused() && Input.GetKeyDown(SupplementConfig.DashboardHotkey.Value))
                 {
                     _dashboard ??= new VrsSupplementDashboard();
                     _dashboard.Toggle();
@@ -125,7 +143,11 @@ namespace EM.HullRealizationSupplement
             var title = CreateLabel(header.transform, "Hull realization supplement — CS2 真实 VRS 三大赛区榜 & Major / TOR 规则中心", 20f, ColTextMain, TextAlignmentOptions.MidlineLeft);
             SetRect(title.rectTransform, 18f, 6f, 920f, 42f);
 
-            CreateButton(header.transform, "刷新", 15f, ColAccent, new Vector2(1056f, 10f), new Vector2(80f, 34f), RefreshCurrentTab);
+            CreateButton(header.transform, "刷新", 15f, ColAccent, new Vector2(1056f, 10f), new Vector2(80f, 34f), () =>
+            {
+                MajorAndTorInvitationEngine.InvalidateRegionalSnapshotCache();
+                RefreshCurrentTab();
+            });
             CreateButton(header.transform, "关闭 (F10)", 15f, ColOff, new Vector2(1144f, 10f), new Vector2(84f, 34f), () => _rootGo.SetActive(false));
 
             // Tab bar
@@ -215,6 +237,7 @@ namespace EM.HullRealizationSupplement
 
             // Top-left card: Major 32-Slot Dynamic Quotas
             var quotaCard = CreatePanel(_overviewPage.transform, "QuotaCard", ColCard);
+            quotaCard.AddComponent<RectMask2D>();
             var qrt = quotaCard.GetComponent<RectTransform>();
             qrt.anchorMin = new Vector2(0f, 0.50f);
             qrt.anchorMax = new Vector2(0.52f, 1f);
@@ -222,10 +245,12 @@ namespace EM.HullRealizationSupplement
             qrt.offsetMax = new Vector2(-6f, 0f);
 
             _quotaInfoTxt = CreateLabel(quotaCard.transform, "", 15.5f, ColTextMain, TextAlignmentOptions.TopLeft);
+            _quotaInfoTxt.raycastTarget = false;
             StretchFull(_quotaInfoTxt.rectTransform, 14f, 12f);
 
             // Top-right card: User Club Regional Audit & Substitute Check
             var clubCard = CreatePanel(_overviewPage.transform, "ClubCard", ColCard);
+            clubCard.AddComponent<RectMask2D>();
             var crt = clubCard.GetComponent<RectTransform>();
             crt.anchorMin = new Vector2(0.52f, 0.50f);
             crt.anchorMax = new Vector2(1f, 1f);
@@ -233,6 +258,7 @@ namespace EM.HullRealizationSupplement
             crt.offsetMax = new Vector2(0f, 0f);
 
             _clubCheckTxt = CreateLabel(clubCard.transform, "", 15.5f, ColTextMain, TextAlignmentOptions.TopLeft);
+            _clubCheckTxt.raycastTarget = false;
             StretchFull(_clubCheckTxt.rectTransform, 14f, 12f);
 
             // Bottom card: Feature Toggles
@@ -249,6 +275,7 @@ namespace EM.HullRealizationSupplement
                     new Vector2(14f, 0f), new Vector2(1184f, 36f), () =>
                     {
                         toggle();
+                        MajorAndTorInvitationEngine.InvalidateRegionalSnapshotCache();
                         RefreshOverviewPage();
                     });
                 var brt = bg.GetComponent<RectTransform>();
@@ -307,7 +334,7 @@ namespace EM.HullRealizationSupplement
 
         private void RefreshStandingsPage(VrsRegion region)
         {
-            var snap = MajorAndTorInvitationEngine.BuildRegionalSnapshot();
+            var snap = MajorAndTorInvitationEngine.GetCachedRegionalSnapshot();
             var quota = CareerVrsStateStore.GetActiveMajorQuota();
             var list = snap.ByRegion[region];
 
@@ -393,7 +420,7 @@ namespace EM.HullRealizationSupplement
             }
             else
             {
-                var snap = MajorAndTorInvitationEngine.BuildRegionalSnapshot();
+                var snap = MajorAndTorInvitationEngine.GetCachedRegionalSnapshot();
                 snap.ByTeamId.TryGetValue(myTeam.Id, out var row);
                 var countries = VrsRegionClassifier.ExtractStarterCountries(myTeam, out var starterIds);
                 var cls = VrsRegionClassifier.ClassifyCountries(countries, myTeam.Country);

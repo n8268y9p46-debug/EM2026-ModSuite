@@ -1,0 +1,109 @@
+using System;
+using BepInEx;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using HarmonyLib;
+using Il2CppInterop.Runtime.Injection;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+namespace EM.SellOnClauses
+{
+    [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+    public sealed class SellOnClausesPlugin : BasePlugin
+    {
+        public const string PluginGuid = "com.hullcity.em2026.sellonclauses";
+        public const string PluginName = "Hull Sell-On Clauses (Standalone)";
+        public const string PluginVersion = "1.0.0";
+
+        private static ManualLogSource _log;
+        private Harmony _harmony;
+
+        public static void LogInfo(string msg) => _log?.LogInfo(msg);
+        public static void LogWarn(string msg) => _log?.LogWarning(msg);
+
+        public override void Load()
+        {
+            _log = Log;
+            SellOnConfig.Bind(Config);
+            SellOnStateStore.CacheUnityPersistentPathOnMainThread();
+
+            _harmony = new Harmony(PluginGuid);
+            SellOnHooks.Apply(_harmony);
+            SellOnPopupUi.Apply(_harmony);
+
+            ClassInjector.RegisterTypeInIl2Cpp<SellOnRuntimeDriver>();
+            var go = new GameObject("HullSellOnClauses_Driver");
+            UnityEngine.Object.DontDestroyOnLoad(go);
+            go.hideFlags = HideFlags.HideAndDontSave;
+            go.AddComponent<SellOnRuntimeDriver>();
+
+            LogInfo($"{PluginName} v{PluginVersion} loaded (hotkey: {SellOnConfig.PanelHotkey.Value}, max: {SellOnConfig.MaxSellOnPercent.Value}%).");
+        }
+    }
+
+    public sealed class SellOnRuntimeDriver : MonoBehaviour
+    {
+        private string _lastCheckedGameDate = "";
+        private float _nextMaintenanceTime;
+
+        public SellOnRuntimeDriver(IntPtr ptr) : base(ptr) { }
+
+        private void Awake()
+        {
+            SellOnStateStore.CacheUnityPersistentPathOnMainThread();
+        }
+
+        private void Update()
+        {
+            if (SellOnConfig.Enabled == null || !SellOnConfig.Enabled.Value) return;
+
+            // 1. Drain any main-thread settlement actions (budget update + native inbox email)
+            int safety = 0;
+            while (safety++ < 16 && SellOnStateStore.PendingMainThreadActions.TryDequeue(out var act))
+            {
+                SellOnHooks.ExecuteMainThreadSettlement(act);
+            }
+
+            // 2. Periodic career sync & day-change stale clause pruning
+            if (Time.unscaledTime >= _nextMaintenanceTime)
+            {
+                _nextMaintenanceTime = Time.unscaledTime + 1.5f;
+                SellOnStateStore.CacheUnityPersistentPathOnMainThread();
+                SellOnStateStore.EnsureLoadedForCurrentCareer();
+
+                string curDate = SellOnHooks.SafeCurrentGameDate();
+                if (!string.IsNullOrEmpty(curDate) && !string.Equals(curDate, _lastCheckedGameDate, StringComparison.Ordinal))
+                {
+                    _lastCheckedGameDate = curDate;
+                    SellOnHooks.PruneExpiredClausesOnMainThread();
+                }
+            }
+
+            // 3. Hotkey toggle for Sell-On Overview Panel (guarded against TMP_InputField focus)
+            var hotkey = SellOnConfig.PanelHotkey != null ? SellOnConfig.PanelHotkey.Value : KeyCode.F4;
+            if (hotkey != KeyCode.None && Input.GetKeyDown(hotkey) && !IsTypingInInputField())
+            {
+                SellOnOverviewPanel.Toggle();
+            }
+        }
+
+        private static bool IsTypingInInputField()
+        {
+            try
+            {
+                var es = EventSystem.current;
+                if (es == null) return false;
+                var sel = es.currentSelectedGameObject;
+                if (sel == null) return false;
+                var tmp = sel.GetComponent<TMP_InputField>();
+                if (tmp != null && tmp.isFocused) return true;
+                var legacy = sel.GetComponent<UnityEngine.UI.InputField>();
+                if (legacy != null && legacy.isFocused) return true;
+            }
+            catch { }
+            return false;
+        }
+    }
+}

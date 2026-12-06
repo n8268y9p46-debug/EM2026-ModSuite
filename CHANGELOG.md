@@ -1,0 +1,210 @@
+# EM2026-ModSuite 变更记录
+
+> 从工作区根目录 `c:\AI A\AGENTS.md` 归档复制至本项目目录，后续变更请直接追加至本文件。
+
+### 补充更新（2026-12-03 — EM2026 Major 按城市独立图标、历史战绩导出及 21 城按年精准匹配）
+
+- **EM2026-ModSuite**：
+  - 为全部 21 座 Major 举办城市配置独立 `LogoKey`（`major_<id>`）及 21 张 512×512 透明图标，轮换新赛季 Major 时按城市独立切换图标且绝不影响历史已完赛 Major 与 3D 奖杯（[ClubAndTourneyPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)、[major_cities.json](file:///c:/AI%20A/EM2026-ModSuite/config/major_cities.json)）。
+  - 新增 [HistoryExportModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/HistoryExportModule.cs) 与 F9 面板导出按钮（[SuiteUguiPanel.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/SuiteUguiPanel.cs)），导出 `#!EM2026CHRONICLE v1` 历史战绩 `.txt`（全历史赛事、比赛、主队阵容/选手、VRS 排名），编译 0 警告 0 错误并同步至游戏与整合包目录。
+  - 将 EM2026 21 城 Major 独立图标与历史战绩导出改动提交至 Git（`764cda4`）。
+- **EM2026 全部 21 城 Major 图标按年精准匹配（2020–2036 + 2020 前原版保留 + 无年份兜底，2026-12-03）**：
+  - 新增 [generate_yearly_major_logos.py](file:///c:/AI%20A/EM2026-ModSuite/tools/generate_yearly_major_logos.py)，复用原版花体字形（含上海 Major 花体 `0` 及原版 `20`/`2`/`4`/`6` 等），生成全部 21 城 `major_<city>_2020..2036.png`（357 张）、无年份兜底 `major_<city>.png`（21 张）及 2020 前原版保留（3 张），总计 381 张 512×512 透明 PNG。
+  - 在 [ClubAndTourneyPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs) 实现按赛事年份优先匹配 `major_<city>_<year>`、范围外自动回退无年份 `major_<city>`，零警告重编并同步 381 张图标与 DLL 至游戏目录及整合包。
+
+### 补充更新（2026-12-03 — `HullMatchCenterAndLife.dll` v1.1.0 原生全屏化、首页开播常驻入口与密集赛程引擎）
+
+- 在 `c:\AI A\EM2026-ModSuite\src\EM.MatchCenterAndLife` 完成独立原创插件 v1.1.0 升级并部署至独立发布包及游戏目录（`0` 警告、`0` 错误，12 个 Harmony Hook 全部 `[OK]` 零风险，SHA-256：`873CDE8F3E965073FC758B83F119F734E6257B69C9CC3B3351BA59069245BC76`）：
+  - 新增 `NativeShellIntegration.cs`：将 HLTV 比赛详情与 CSTV 职业生态中心改为挂载于 `MainWindows` 原生内容区视口；在原生左侧导航栏注册 **`CSTV`** 入口；在 `HomeWindow_rd2` 训练赛邀请区（`skrimsHolder`）注入常驻 **「天梯直播 / 立即开播」** 卡片，彻底移除外挂式弹窗与浮窗按钮。
+  - 修复 `UiThemeFactory.cs` 中 `VerticalLayoutGroup.childControlHeight = true` 导致的滚动列表行重叠折叠 Bug，并升级 `ProLifeHubPanel.cs` 为响应式 5 页签。
+  - 新增 `DenseCalendarModule.cs`：实现适配本套 VRS/TOR 生态的**多线上赛并发**、**线上赛一天双赛**、**T1/T2 线上封闭预选赛**以及**赛前退赛与 VRS 递补**，并在第 5 页签「赛程调度 & 递补」提供可视化退赛让位、递补确认与预选赛战况查看。
+
+### 补充修复（2026-12-03 — `HullMatchCenterAndLife.dll` 侧栏间距、主页假邀请堆叠与按钮点击路由修复）
+
+- 新增 `UiClickRouter.cs`（Hook `UnityEngine.UI.Button.Press` `[OK]` 144B），将插件内全部按钮（侧栏 `CSTV`、主页「立即开播」、页签/列表/退赛/递补）统一接入指针级点击分发并关闭克隆按钮的持久化 Inspector 监听器。
+- 修复 `NativeShellIntegration.cs`：压缩 `LeftMenu` 内 `------spacer` 至 `10px` 消除「术语库 / 设置」拥挤；替换 `CSTV` 为独立 64×64 转播图标；清理主页未初始化 `#2 Navi are calling` 占位卡片并按实际行数同步 `skrimsHolder` 高度，避免覆盖「» 组织」；原生内容区改为直接挂载至 `Canvas/MainWindows/Windows` 去除重复边距。
+- Release 零警告编译，全部 13 个 Harmony Hook 零风险通过，同步部署至独立发布包及游戏目录。
+
+### 补充更新（2026-12-03 — `EM.MatchCenterAndLife` v2.0.0 全游戏深蓝紫 UI 风格重构）
+
+- 在 `c:\AI A\EM2026-ModSuite\src\EM.MatchCenterAndLife` 中完成全游戏深蓝紫现代电竞 UI 风格重构：
+  - 新增 [GlobalUiOverhaulModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/GlobalUiOverhaulModule.cs)：隐藏原版灰绿 `3dBg` 与四角暗边阴影，设置相机底色并挂载 `480×270` 抖动深蓝紫（`#10124A`）柔光渐变背景，增量换肤全游戏原生页面与弹窗（严格保护队标/头像/国旗/奖杯/状态色）。
+  - 新增 [ModernSidebarAndTopBarModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ModernSidebarAndTopBarModule.cs)：以 `220px` 分组深蓝紫侧栏（俱乐部徽章卡、五大分组、未读红标、强调色流光选中态、`CSTV`、底部固定 `术语库`/`设置`）替代原版左侧栏视觉，并重绘顶栏 `<` `>`、面包屑眉标与拼接圆角 `继续 / 进行比赛` + `»` 按钮（去除原版绿光）。
+  - 升级 [UiThemeFactory.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/UiThemeFactory.cs)、[UiClickRouter.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/UiClickRouter.cs)、[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)、[MatchCenterConfig.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/MatchCenterConfig.cs)、[HltvMatchDetailPanel.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/HltvMatchDetailPanel.cs)、[ProLifeHubPanel.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.cs) 与 [MatchCenterPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/MatchCenterPlugin.cs)。
+  - `15/15` Harmony Hook 通过 `audit_harmony_safety --check`（`0` RISK / `0` Missing），Release 编译 `0` 警告 `0` 错误，已同步部署至整合包 `Release` 与游戏目录（`200,192 bytes`，SHA-256 `4404EC833D56852532A105A279FB489BBAF027F0BB3FE3C33CBE438162AE6162`）。
+
+### 补充更新（2026-12-03 — `EM.MatchCenterAndLife` v2.1.0 修复左上角/切页卡顿/堆叠与开播无效，上线开播三选一）
+
+- **4 项交互与性能修复**（[ModernSidebarAndTopBarModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ModernSidebarAndTopBarModule.cs)、[GlobalUiOverhaulModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/GlobalUiOverhaulModule.cs)、[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)）：
+  - 修复左上角俱乐部徽章空白（直接镜像原版 `_topLogo._imageLoader._logo.sprite`）与点击跳转组织详情页（`SquadWindow.OnMoreInfo()`）；修正顶栏 `< >` 箭头 90° 偏转。
+  - 缓存所有侧栏/顶栏引用及已换肤窗口 `(InstanceID, childCount)`，移除 `Tick()` 中全部 `GameObject.Find` 与重复扫树，彻底消除切页卡顿。
+  - 为首页有效 `HomeSkrimInvite` 补齐 `LayoutElement(68px)` 及无布局组时的显式 Y 坐标错位，彻底解决「立即开播」卡与真实训练赛邀请堆叠遮挡及点击无效问题。
+- **开播三选一直播中心**（[Cs2CaseSimulatorModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/Cs2CaseSimulatorModule.cs)、[LiveTalkShowModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LiveTalkShowModule.cs)、[LadderPugMatchModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LadderPugMatchModule.cs)、[ProLifeHubPanel.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.cs)）：
+  - **🎁 CS2 直播开箱**：内置 6 款经典武器箱、程序化武器/刀/手套贴图、真实 CS2 掉率/磨损/暗金及 52 格平滑转盘模拟器。
+  - **💬 直播杂谈**：内置 6 话题自动模拟多轮互动，并预留 OpenAI 兼容 `/chat/completions` 手动自由对话 API 接口（支持游戏内配置，绝不后台自动调用）。
+  - **🎮 直播打天梯（真实进比赛）**：生成 5 名 1–2★ 临时高分路人假人队（CS2 Premier `Team <队长>` 红/金徽章 & FACEIT `team_<队长>` 10 级橙环徽章，通过安全 Hook `ImageLoader.Init` 注入），以 `TypeMatch.TRAINING` BO1 真实载入游戏对局（零 VRS、不自动存档），赛后返回生涯自动结算 PR/礼物/连播掉状态并彻底清除临时队与假人。
+- **验证与部署**：`16/16` Harmony Hook 审计 `0` RISK / `0` Missing，Release 编译 `0` 警告 `0` 错误，已同步部署至整合包 `Release` 与游戏目录（`262,144 bytes`，SHA-256 `C2BA099E678E35A540AF3EC73F9A1BE1C51369B8E5C5168B9F9EE5F258CB1B62`）。
+
+### 补充更新（2026-12-04 — `EM.MatchCenterAndLife` v2.1.1 消除切页卡顿与首页开播点击兜底修复）
+
+- 优化 [GlobalUiOverhaulModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/GlobalUiOverhaulModule.cs)、[ModernSidebarAndTopBarModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ModernSidebarAndTopBarModule.cs) 与 [NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)：
+  - 为 `HullPageBackdrop`、`HullModernSidebar`、`HullNativeViewportHost` 挂载独立嵌套 `Canvas` 隔离 UGUI 批次重绘；将换肤改为切页后延后 2 帧、每帧 `<= 1.2ms` 时间片分帧执行并优先按 `Image.color` 预筛；移除切页时的重复 `ForceRefreshNow` 与多级 `ForceRebuildLayout`。
+  - 为首页「立即开播」增加 `GoLivePill` 独立 `Button`、`» 邀请` 标题栏外置「● 立即开播」胶囊键、清除同级装饰 `raycastTarget` 与无弹窗防护的鼠标抬起屏幕矩形命中兜底，解决 `Scroll View` 吞点击问题。
+  - Release 编译 `0` 警告 `0` 错误，已部署至 `Release` 与游戏目录（`265,728 bytes`，SHA-256 `19A8E86236B508DA0202E2218D4AE24227241C63F012615B304CEA23D90952BB`）。
+
+### 补充更新（2026-12-04 — `Hull Match Center & Life v2.2.0`：修复开箱黑屏与路人数值、3D 比赛实时弹幕及「先定后果再写文案」全生态 AI 接入）
+
+- 升级独立插件 `c:\AI A\EM2026-ModSuite\src\EM.MatchCenterAndLife`（`HullMatchCenterAndLife.dll` v2.2.0，Release + Analyzers 编译 0 警告 0 错误，13 项游戏 Harmony Hook 全量审计 `0 RISK / 0 Missing`，SHA-256 `A4997C5F13D3C5FB0EAE2F5A938E0A38BCDDC2731009495E2415AFA28A5E1F8D`）：
+  - **修复开箱转盘黑屏与 UI 反馈缺失**（`ProLifeHubPanel.cs`、`Cs2CaseSimulatorModule.cs`）：修复 `_caseReelStrip` 轴心偏移导致转盘滚出遮罩、修复重建面板时清空弹幕的问题、清理全部 `□` 豆腐块 Emoji，新增实时观众人数/热度/打赏动态条及观众反应聊天墙。
+  - **修复实战天梯 1–2★ 路人数值暴走**（`LadderPugMatchModule.cs`）：查明游戏底层 `Attributes` 为 `1–20` 刻度（原误填 `42–58` 被钳位为 `20` 满级神仙），已重标定为真 1–2★ 高分路人（枪法 `5.6–8.0`、配合/道具 `3.0–5.2`）并补齐 `Initialize()` 与健康/合同子对象。
+  - **新增 3D 比赛内实时滚动弹幕浮层**（`LiveMatchDanmakuOverlay.cs`）：零 Hook 轮询 `SimulationMod` 实时击杀、爆头、3K/4K/ACE、1vN 残局、A/B 点安放与赛点，自动在比赛画面上方呈现穿透式弹幕与在线观众胶囊（支持一键开关及 AI 观众动态生成）。
+  - **新增「先定后果 → 再写文案」统一 AI 生态引擎与发布会/董事会玩法**（`AiEcosystemEngine.cs`、`PressConferenceModule.cs`、`BoardReviewModule.cs`、`ProLifeHubPanel.AiAndPressTabs.cs`、`LiveTalkShowModule.cs`）：通过严格 JSON 协议让 AI 先决定 `pr_delta`/`budget_delta`/`morale_delta`/`form_delta`/`board_trust_delta`/`viewer_delta` 再撰写合理化文案与弹幕；新增赛前/赛后新闻发布会、俱乐部董事会（含持久化信任度与指令）及 0–3 级接入深度 / 4 角色独立开关的「AI 生态配置」页签（离线全本地回退）。
+  - 已同步部署至 Release 目录与游戏 `BepInEx\plugins\Hull Match Center & Life\`。
+
+### 补充修复（2026-12-04 — `Hull Match Center & Life v2.2.1`：发布会无赛禁假比分 + 天梯直播按勾选选手真实出战）
+
+- 修复 `PressConferenceModule.cs` / `AiEcosystemEngine.cs` / `ProLifeHubPanel.AiAndPressTabs.cs`：改用 `MatchStorage.GetByDateRange` 检索近 3 天真实正赛；无真实目标比赛时直接提示「暂无赛前/赛后新闻发布会可开」，彻底移除假 `2:1` 与假对手回退。
+- 修复 `LadderPugMatchModule.cs` / `LifeStateStore.cs` / `ProLifeHubPanel.cs`：天梯实战进入前持久化备份原 `MainSquad`（`PendingRestoreMainSquadIds`），按开播页实际勾选的 `1–5` 名俱乐部选手（含替补）出战并自动为不足 5 人的车队补齐临时 1–2★ 路人队友（`hull_pugt_*`），赛后/崩溃重进自动无损还原原首发并清理临时实体。
+- Release + Analyzers 编译 0 警告 0 错误（`360,448 bytes`，SHA-256 `02ECD11836049D9FF9ED232C30C43F50A2E5B57DF7A51284FFBC56209DA4E8C8`），已更新 Release 包（游戏进程运行中未强行覆盖游戏目录）。
+
+### 补充修复（2026-12-04 — `Hull Match Center & Life v2.2.2`：恢复 3D 队服/奖杯显示 + 赛前/赛后弹窗原生「接受采访」按钮并同步部署游戏）
+
+- 修复 `GlobalUiOverhaulModule.cs`：不再禁用 `3dBg`（其下挂载 3D 队服 `_shirtControllers` 与 3D 奖杯 `cupsController`），改为仅调整主非 RT 相机背景与 `_bgMat` 着色至 `#10124A`，并在 `Organization` / `KitEditor` / `TrophyRoom` / `Tournament` / `Basecamp` 或任意 3D 模型激活时自动隐藏 `HullPageBackdrop`，彻底恢复 3D 队服与奖杯展示。
+- 升级 `NativeShellIntegration.cs` / `PressConferenceModule.cs` / `ProLifeHubPanel.AiAndPressTabs.cs`：在赛前对阵弹窗 `PopupStartDebugMatch` 中央 `VS` 下方注入原生「接受赛前采访」按钮（并在发布会页眉提供「返回开赛界面」按钮一键回到开赛弹窗），同时在 `WinLossPopup` 注入「接受赛后采访」按钮，自动锁定当场真实正赛。
+- Release + Analyzers 编译 0 警告 0 错误，已同步部署至 Release 与游戏 `BepInEx\plugins\Hull Match Center & Life\`（`365,568 bytes`，SHA-256 `0E5ECCCF537166360327AEE45E47C4AC7BD9F49F6ED5C15B41A94EDA7E6E929D`，含 v2.2.1 全部修复）。
+
+### 补充更新（2026-12-04 — EM2026-ModSuite 全量 26 项静态审计修复 + 高分天梯撞车职业哥隔离克隆）
+
+- 在 `c:\AI A\EM2026-ModSuite` 完成全部 26 项静态审计问题修复（覆盖 `STATIC_AUDIT_2026-12-04.md` 全部 16 项与额外审计 10 项 `N01`–`N10`），并新增高分天梯职业哥克隆功能：
+  - **存档安全与跨档隔离**：`LifeStateStore.cs` 改为存档槽内原子写入（`Save/<slot>/HullMatchCenterLife/life_<career>.json`，`.tmp` + `Flush(true)` + `File.Replace(.bak)`，自动 `.bak` 恢复与 `.corrupt_*` 留证、旧档一次迁移、回档负数天数保护）；`AiEcosystemEngine.cs` 与各面板模块加入 `CareerIdentity` 过期丢弃与跨档状态重置；`MatchCenterConfig.cs` 对 `TalkAiApiKey` 启用 `obf:v1:` 混淆落盘。
+  - **实战天梯与高分撞车职业哥**：`LadderPugMatchModule.cs` 修复启动异常局部回滚、早退刷奖励漏洞与无 IGL 补位，并在 CS2 Premier 25k+ / FACEIT Level 10 中概率克隆 1–2 名非本队现役职业选手（通过 `PhotoKey` + `ImageLoader.Init` ID 重定向实现完全一致的头像与昵称，退出即删零污染）；`LiveMatchDanmakuOverlay.cs` 新增撞车弹幕与回放/测试赛抑制。
+  - **其余插件与工具链**：`EM.SimFixKit/SlotSnapshotStore.cs` 支持损坏快照回退与跨生涯无效回档隔离；`DenseCalendarModule.cs`、`ProLifeEngine.cs`、`NativeShellIntegration.cs`、`UiThemeFactory.cs`、`GlobalUiOverhaulModule.cs`、`EM.AiBridgeProbe`、`EM.ZhAndVrsPatch`、`EM.ClubAndTourneySuite` 全部完成对应修复并消除全部 3 处 `[RISK]` Harmony Hook；`tools/sync-to-game.ps1` 与 `tools/restore-backup.ps1` 升级覆盖全部 6 插件与 `CustomAssets` 备份/回滚。
+  - 全部 6 个插件 `Release` + Analyzers 编译均为 **0 警告 / 0 错误**，Harmony 安全审计 **0 RISK / 0 Missing**，`SlotSnapshotStore` 与 `RxErsZh` 单元测试全部通过，已同步部署至游戏目录与 `Release\`（`HullMatchCenterAndLife.dll` `v2.3.0.0`，SHA-256 三端一致）。
+
+### 补充更新（2026-12-04 — EM2026-ModSuite 二轮静态审计 20 项边界加固与实测通过）
+
+- 完成 [STATIC_AUDIT_2026-12-04_ROUND2.md](file:///c:/AI%20A/EM2026-ModSuite/STATIC_AUDIT_2026-12-04_ROUND2.md) 全部 14 项（`R2-01`–`R2-14`）及自查 6 项（`S2-01`–`S2-06`）修复：
+  - `LifeStateStore.cs`（`.bak` 恢复后立即原子重建主档、稳定 `CareerId` 迁移与临时文件名提正、首发恢复绑定 `TeamId`）、`AiEcosystemEngine.cs`（本机独立 `local_ai_quota.json` 现实日额度）、`MatchCenterConfig.cs` & `ProLifeHubPanel.AiAndPressTabs.cs`（`obf:v2:` HMAC-SHA256 校验，环境变化时保原密文并提示重填）。
+  - `BoardReviewModule.cs` / `PressConferenceModule.cs` / `LiveTalkShowModule.cs`（单调请求令牌互斥锁）、`LiveMatchDanmakuOverlay.cs`（场次号 + 地图标识防串台）。
+  - `LadderPugMatchModule.cs` & `MatchCenterPlugin.cs`（`Clear()` 前臂装回滚状态、绑定生涯/球队身份防跨档覆写首发、按 `StreamerIds` 结算、清理 `GlobalValues.CurrentMatch` 与残留天梯赛、关闭弹幕独立轮询回合比分、职业哥筛选排除解散队并补齐人数）、`DenseCalendarModule.cs`（`CreateQualifierMatch` 内层失败自回滚）。
+  - `EM.SimFixKit/SlotSnapshotStore.cs`（缺失 `manifest.json`/载荷事务隔离解锁 F8）、`tools/sync-to-game.ps1` & `tools/restore-backup.ps1`（`.staging_<stamp>` 原子发布、`schemaVersion=2` 逐文件 SHA-256 清单、安全清理新增 DLL/配置且保留玩家自改文件）。
+  - 全 6 插件 `Release` + Analyzers 零警告零错误编译，通过 `R2-01`/`R2-02`/`R2-12` 沙箱端到端测试及 `R2-13`/`R2-14` 单元测试，已部署至游戏目录与 `Release\`（`HullMatchCenterAndLife.dll` `v2.3.0.0`, `391,168 B`, SHA-256 `3EADC5456922F516...`；`EM.SimFixKit.dll` `26,112 B`, `C8540DA17E708C0D...`）。
+
+### 补充更新（2026-12-04 — `Hull Match Center & Life v2.3.1` 赛前弹窗防堆叠与发布会 3 题单次作答锁定）
+
+- 修复 `c:\AI A\EM2026-ModSuite\src\EM.MatchCenterAndLife` 两项实测体验问题并升级至 `v2.3.1`：
+  - [NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)：新增 `ResolvePopupHeaderHost` 将 `HullPreMatchInterviewBtn` 与 `HullPostMatchInterviewBtn` 移至弹窗左上角标题栏空白处（`LayoutElement.ignoreLayout = true`），彻底解决赛前弹窗点开「显示胜率」后与「冒险进行快速比赛」堆叠的问题，并动态显示 `X/3` 进度。
+  - [LifeStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LifeStateStore.cs)、[PressConferenceModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/PressConferenceModule.cs)、[ProLifeHubPanel.AiAndPressTabs.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.AiAndPressTabs.cs)：新增 `AnsweredPressQuestionKeys` 持久化与旧存档自动迁移，强制每场赛前/赛后发布会总计 3 题（每题限答一次、入口与回调双重防重），UI 标注 `[已答]` 并锁定已答问题控件且答完自动跳转下一未答记者。
+  - 已完成 `Release` + Analyzers 0 警告 0 错误编译，并同步部署至 `Release\` 与游戏插件目录（`HullMatchCenterAndLife.dll` `v2.3.1.0`，`396,800 B`，三端 SHA-256 `3D6E8FB2D288087E...` 一致）。
+
+### 补充更新（2026-12-04 — `Hull Match Center & Life v2.3.2` 发布会 FM/EA FC 风格题库与发言卡片改版）
+
+- 升级 `c:\AI A\EM2026-ModSuite\src\EM.MatchCenterAndLife` 至 `v2.3.2`：
+  - [PressConferenceModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/PressConferenceModule.cs)：引入 `MatchPressContext`、`PressToneKind`（6 种语气）与 `PressAnswerOption`，结合实时 VRS 排名差、主客队首选地图、核心/IGL/低状态/有合约诉求选手、对手核心及赛后真实比分与 MVP 按场次稳定抽选 3 道情境题，每题配备 4 条针对性发言选项与对应本地舆情文案。
+  - [ProLifeHubPanel.AiAndPressTabs.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.AiAndPressTabs.cs)：左侧改为 4 张带色条和语气标签的完整发言卡片（保留已答锁定、每场 3 题上限与自由输入）。
+  - [NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)：收敛布局相关注释为客观行为描述。
+  - 已完成 `Release` + Analyzers 0 警告 0 错误编译并同步至 `Release\` 与游戏目录（`HullMatchCenterAndLife.dll` `v2.3.2.0`，`428,544 B`，三端 SHA-256 `EF6CD7E329227B9C...` 一致）。
+
+### 补充更新（2026-12-04 — EM2026 港澳区旗/台湾奥运旗替换与无指挥自动分配 IGL）
+
+- **旗帜替换（`EM.ClubAndTourneySuite`）**：
+  - 下载并归一化 `480×320` 不透明 PNG 素材至 `c:\AI A\EM2026-ModSuite\assets\flags_png\`（`Hong Kong.png`、`Macau.png`、`Taiwan.png`），更新 [sync-to-game.ps1](file:///c:/AI%20A/EM2026-ModSuite/tools/sync-to-game.ps1) 纳入 `CustomAssets\Flags` 同步。
+  - 新增 [RegionalFlagOverrideModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/RegionalFlagOverrideModule.cs) 并接入 [ClubAndTourneyPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)（同时在 `AutoAlphaModule` 跳过 `ImageLoaderType.FLAG`）：覆盖 `GameManager._flags`、`CountriesDatabase.Instance.Countries`、`ImageLoader.Init`（`FLAG`）、荣誉室/赛事页/赛前赛后弹窗/阵容行，港澳台举办城市（含 `Country="China", City="Hong Kong"` 现有存档）自动展示对应区旗或中华台北奥运旗。
+- **无指挥自动分配 IGL（`EM.MatchCenterAndLife v2.3.3`）**：
+  - 修改 [LifeStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LifeStateStore.cs) 与 [LadderPugMatchModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LadderPugMatchModule.cs)：天梯 5 人阵容无 IGL 时按 `AttributeType.Leader` 最高者临时指派 IGL（持久化原 IGL 列表并在赛后/回滚/崩溃加载时还原）；常规生涯主力 5 人组缺 IGL 或开赛前自动指派给领袖最高队员。
+- **编译与部署**：两插件 `Release` + Analyzers 均为 0 警告 0 错误，确认 `EsportsManager.exe` 未运行后已同步至 `Release\`、游戏插件目录、配置目录及 `LocalLow\...\CustomAssets\Flags\`，三端 SHA-256 核对一致（`EM.ClubAndTourneySuite.dll` `872B32740211C77A...`，`HullMatchCenterAndLife.dll` `v2.3.3.0` `B3A22783040119A6...`）。
+
+### 补充更新（2026-12-04 — EM2026 P0 关键修复：CSTV 输入框激活与草稿保护、Major 枚举序倒置、F9 按钮遮埋与发布包配置清理）
+
+- **CSTV 输入框「点不动」与全链路输入保护**：
+  - [UiThemeFactory.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/UiThemeFactory.cs)：`CreateInputField` 改为先创建未激活节点（`SetActive(false)`），配齐 `textViewport` / `textComponent` / `placeholder` / `fontAsset` / `contentType` 后再激活，使首次 `TMP_InputField.OnEnable()` 完整创建光标与内部缓存；同时将单行输入 `Text` 改为 `TextOverflowModes.Overflow` + `richText = false`，启用 `customCaretColor = true`、`caretWidth = 2` 及清晰聚焦态色彩，并新增 `IsAnyInputFieldFocused()`。
+  - [MatchCenterPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/MatchCenterPlugin.cs)、[ClubAndTourneyPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)、[SaveSnapshotModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SimFixKit/SaveSnapshotModule.cs)、[VrsSupplementUi.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.HullRealizationSupplement/VrsSupplementUi.cs)：全部热键（含 `Escape` 含 1 帧失焦防误关锁存、`F6`/`F7`/`F8`/`F9`/`F10`）在任意输入框聚焦时自动屏蔽。
+  - [ProLifeHubPanel.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.cs)、[ProLifeHubPanel.AiAndPressTabs.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.AiAndPressTabs.cs)：切页/重建前自动保留 AI 配置 5 栏与杂谈/发布会/董事会草稿；修复 `EcoTestBtn` 忙碌态守卫与 `EcoSaveBtn` 空模型回退 `"gpt-4o-mini"`；异步 AI 回调增加生涯场景与当前页签/子页签守卫，消除跨页签劫持。
+  - [ZhAndVrsPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ZhAndVrsPatch/ZhAndVrsPlugin.cs)：`OnTmpSetTextPrefix` 与 `RefreshAllActiveTmpTexts` 跳过 `TMP_InputField` 子节点，避免输入含 `ERS` 等词串时篡改渲染文本导致光标错位。
+- **Major 退赛枚举倒置修复（`EM.MatchCenterAndLife`）**：
+  - [DenseCalendarModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/DenseCalendarModule.cs)：新增 `GetTierPrestigeRank`（按原版 `T1=0, T2=1, Major=2, T3=3, T4=4` 显式映射为 `Major=0, T1=1, T2=2, T3=3, T4=4`），修正 `TryFindWithdrawingAiTeam` 与 `OnRegisterPlayerPrefix`，防止 AI 战队因与 T1/T2 线下赛撞期而退出 Major。
+- **F9 Tab 0 深度恢复按钮遮埋修复（`EM.ClubAndTourneySuite`）**：
+  - [SuiteUguiPanel.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/SuiteUguiPanel.cs)：将「预览空阵容」与「确认按预览恢复」放入顶部锚定 `HintBar`（`top 48..76`，位于 `TeamScroll` `topInset=80` 上方），并补充 `_searchInput` 字体刷新与光标/溢出设置。
+- **发布包配置清理**：
+  - [ua.esm26.godpanel.cfg](file:///c:/AI%20A/EM2026-ModSuite/Release/EM2026_真实化与综合增强整合包/1_复制到游戏根目录/BepInEx/config/ua.esm26.godpanel.cfg)：将 `ToggleKey` 恢复为 `F12`（与安装教程一致），并将 `OpenOnStart`、`ForceAcceptSponsors`、`GuaranteedQuickMatch` 均置为 `false`。
+- **编译与部署验证**：全部 6 个插件 `Release` 编译均为 `0` 警告 `0` 错误；5 个变更 DLL 已同步至游戏插件目录及对应 `Release\` 目录且三端 SHA-256 全部核对一致（`HullMatchCenterAndLife.dll` `8D769448624E1565...`、`EM.ClubAndTourneySuite.dll` `944FF990AB3B249D...`、`EM.ZhAndVrsPatch.dll` `F9A92BD3EC1A6E75...`、`EM.SimFixKit.dll` `88235C541F98A062...`、`HullRealizationSupplement.dll` `6EA6AD27294F6455...`）。
+
+### 2026-12-04 — 发布会真实后果与邮件入口
+
+- 发布会公开发言中的同意/拒绝会调用游戏原版 TransferEmailActions.Confirm()/Cancel()，真实穿透转会/租借/合同状态。
+- 邮件页左下角新增「召开转会/事件特别发布会」按钮；邮件扫描改为按日期取最新转会邮件并支持每次新邮件轮询。
+- 新增队内闭门会议、事件特别发布会、AI 记者提问与球员 AI 角色扮演；构建 0 警告 0 错误并同步游戏目录。
+
+### 补充更新（2026-12-04 — 转会特别发布会 AI 意图判断）
+
+- 邮件页在记者 AI 可用时显示特别发布会入口，点击时读取当前邮件。AI 只为本场绑定的转会报价判断明确同意或拒绝；含糊发言、请求失败、换档或报价操作不可用时不执行。普通赛前赛后发布会移除关键词触发交易。
+- 比赛中心 Release 编译通过。AI 联机与游戏内交易操作待实机验证。
+- 已备份旧 DLL 并同步游戏目录及独立 Release 包，三处 SHA-256 一致。
+
+### 补充更新（2026-12-04 — 邮件特别发布会入口只对待处理报价显示）
+
+- 邮件页仅在记者 AI 可用，且当前邮件是原版允许确认或拒绝的转会或租借报价时显示「召开转会特别发布会」。点击时复查当前邮件和原版操作状态。保留 AI 判断发言意图。
+- Release 编译 0 警告、0 错误。已备份旧 DLL，游戏目录与独立发布包同步并通过 SHA-256 校验。游戏内显示待实机核对。
+
+### 补充更新（2026-12-04 — 修复有效租借邮件的特别发布会入口被隐藏）
+
+- 邮件入口从原版 InboxWindow 的邮件详情读取实际展示的邮件，通过 IL2CPP 类型转换复用该邮件自带的原版 TransferEmailActions。显示和点击时检查报价操作状态，执行时仍校验绑定邮件和原版状态。
+- Release 编译 0 警告、0 错误。旧 DLL 已备份，游戏目录与独立发布包的新 DLL 哈希一致。实际邮件切换仍待游戏内验证。
+
+### 补充更新（2026-12-04 — 特别发布会报道布局与连续追问）
+
+- 将报道、问答记录和游戏影响移到特别发布会右侧独立滚动栏，按实际换行高度排版。左侧保留提问、备选回答与输入。
+- AI 追问携带最近四轮记者问题、经理原话及媒体追问，并优先延续最后一轮新话题。生成失败可以重试。首问异步完成后自动刷新当前页。
+- Release 编译 0 警告、0 错误。已备份并同步游戏目录与独立发布包，SHA-256 一致。实机布局及真实模型追问待验证。
+
+### 补充更新（2026-12-06 — 新功能 P0/P1 修复与首轮遗留 P1 全量收口）
+
+- **`EM.MatchCenterAndLife v2.4.0`（新功能闭门会议 / 特别发布会 / 邮件监听与首轮遗留 P1 修复）**：
+  - **界面布局与点击防穿透**：重写队内闭门会议右侧双分栏布局与动态测量行高，修复按钮文字截断与上下控件堆叠遮挡（[ProLifeHubPanel.TeamMeetingTab.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.TeamMeetingTab.cs)）；修复第 4 子页签高亮漏刷、赛前/赛后发布会与转会特别发布会状态串音、特别发布会/闭门会议输入草稿保护与非生涯场景刷新越界（[ProLifeHubPanel.AiAndPressTabs.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.AiAndPressTabs.cs)、[ProLifeHubPanel.SpecialPressTab.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.SpecialPressTab.cs)）；`UiClickRouter` 补齐 `IsActive() && IsInteractable()` 禁用按钮拦截（[UiClickRouter.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/UiClickRouter.cs)）；现代侧栏中部导航改为可滚动裁切视口，弹窗前恢复底层窗口防白屏，原生队伍页「队内会议」按钮仅对玩家本队显示，并阻止鼠标抬起直判穿透 F9 / GodPanel 高优画布（[ModernSidebarAndTopBarModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ModernSidebarAndTopBarModule.cs)、[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)、[HltvMatchDetailPanel.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/HltvMatchDetailPanel.cs)、[GlobalUiOverhaulModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/GlobalUiOverhaulModule.cs)、[LiveMatchDanmakuOverlay.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LiveMatchDanmakuOverlay.cs)）。
+  - **AI 生态、发布会与后台线程安全**：将 `ContractEngine.NextDay()` 后台线程触发的 `OnNewEmailReceived` 封送回 Unity 主线程并加去重队列，补齐原版转会操作失败原因回传与收件箱详情刷新（[TransferEventWatcher.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TransferEventWatcher.cs)）；修复 `AppendActivityContext` 循环下界死循环、`PlayerVoice` 角色开关校验、推理模型 `<think>` 剥离与 4096 Token 预算、特别发布会单事件后果结算次数上限（3 轮）及赛后 `_pinnedPostMatch` 自动释放（[AiEcosystemEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)、[TeamMeetingModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TeamMeetingModule.cs)、[SpecialPressModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/SpecialPressModule.cs)、[PressConferenceModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/PressConferenceModule.cs)）。
+  - **赛程调度、天梯恢复与存档迁移**：`DenseCalendarModule` 补齐开赛前待定递补自动回填、LAN/大赛撞期保留、5 人阵容与同俱乐部重复报名校验及切档重置（[DenseCalendarModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/DenseCalendarModule.cs)）；`FindNextUpcomingUserMatch` 排除训练赛（[ProLifeEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeEngine.cs)）；天梯崩溃恢复要求 5 人全量归位后才清除备份（[LadderPugMatchModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LadderPugMatchModule.cs)）；云存档 ID 生成后自动识别迁移 `life_local_*.json`（[LifeStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LifeStateStore.cs)）。
+- **`EM.ClubAndTourneySuite`（修改器兼容、自动抠图、赞助商与旗帜对象池修复）**：
+  - 联动 `ESM26.GodPanel` 输入锁（`SetGameUiBlocked` / `InternalInputAccess` / `DebugModeConfig`），将 F9 返回胶囊画布提升至 `30050` 并绕过按键拦截（[TrophyAndGodPanelModules.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/TrophyAndGodPanelModules.cs)、[SuiteUguiPanel.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/SuiteUguiPanel.cs)、[ClubAndTourneyPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)）。
+  - 修复 `AutoAlphaModule` 对 `_lastType`/国旗/地图误抠、双重 `ReadPixels` 及 `ClearCache` 销毁在用贴图；修复赞助商买断暂存品类冲突校验、移除未签约自定义赞助商提前 `InitializeQuest()`、修复 `ReloadConfigs` 集合残留与任务奖励未领即清，并补齐 6 家改名赞助商在 [sponsors_countries.json](file:///c:/AI%20A/EM2026-ModSuite/config/sponsors_countries.json) 与 [sponsors_tier_overrides.json](file:///c:/AI%20A/EM2026-ModSuite/config/sponsors_tier_overrides.json) 中的精确映射（[SponsorRealismModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/SponsorRealismModule.cs)）；修复港澳台旗帜兜底污染复用行 `imgs[0]` 的问题（[RegionalFlagOverrideModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/RegionalFlagOverrideModule.cs)）。
+- **`EM.SimFixKit`、`EM.HullRealizationSupplement`、`EM.ZhAndVrsPatch`、`EM.AiBridgeProbe` 与工具脚本**：
+  - F8 回档优先按核心原版存档 `SlotData.mpack` 哈希比对，杜绝模组侧边 JSON 落盘劫持回档至当天（[SlotSnapshotStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SimFixKit/SlotSnapshotStore.cs)、[SaveSnapshotModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SimFixKit/SaveSnapshotModule.cs)）。
+  - VRS 状态库补齐切档重置、`.bak` 自动恢复、Major 初始赛区归属持久化、未保存强退世界状态对账、选手 ID 索引加速与首页/F10 区域快照缓存，修正 `OnCanParticipatePostfix` 硬性参赛前置校验与 `NA` 词边界误判，并统一 `VrsMathAndDisplayModule` 小图回合差计算口径（[CareerVrsStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.HullRealizationSupplement/CareerVrsStateStore.cs)、[MajorAndTorInvitationEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.HullRealizationSupplement/MajorAndTorInvitationEngine.cs)、[VrsMathAndDisplayModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.HullRealizationSupplement/VrsMathAndDisplayModule.cs)、[HomeRegionalRankingUiModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.HullRealizationSupplement/HomeRegionalRankingUiModule.cs)、[VrsSupplementUi.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.HullRealizationSupplement/VrsSupplementUi.cs)）。
+  - 差旅悬浮条增加 `dialog.IsEnd` 防二次扣款校验；将 `EM.AiBridgeProbe` 跨程序集调用全部封装进 `NoInlining` 运行时守卫消除 `SoftDependency` 缺失崩溃；调试桥写接口强制 `POST` + 同源校验，修复 `/openorg` 传参、`/kitsetpos` 不变文化浮点解析与 `EndMatchPostfix` FIFO 去重（[ZhAndVrsPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ZhAndVrsPatch/ZhAndVrsPlugin.cs)、[AiBridgeProbePlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.AiBridgeProbe/AiBridgeProbePlugin.cs)）。
+  - 修复 [sync-to-game.ps1](file:///c:/AI%20A/EM2026-ModSuite/tools/sync-to-game.ps1) 与 [restore-backup.ps1](file:///c:/AI%20A/EM2026-ModSuite/tools/restore-backup.ps1) 的 `-GameDir` 尾斜杠规整、唯一暂存目录及两阶段先全量校验再覆盖恢复。
+- **全量编译与三端同步验证**：全部 6 个插件 `Release` 编译均为 `0` 警告、`0` 错误；已创建原子备份 `backups/20261206_140415`，同步全部 6 个 DLL 与 12 份配置 JSON 至游戏目录及三套 `Release\` 发布包，18 项产物三端 SHA-256 100% 一致（`HullMatchCenterAndLife.dll` `AADF88B49D322978...`、`EM.ClubAndTourneySuite.dll` `51F02A5660710C96...`、`HullRealizationSupplement.dll` `1141877028F5BAA3...`、`EM.SimFixKit.dll` `259382D028449764...`、`EM.ZhAndVrsPatch.dll` `FFB4631F01F00571...`、`EM.AiBridgeProbe.dll` `2F1FE68D48229E00...`）。
+
+### 补充更新（2026-12-06 — 修复 AI 买卖/视角混淆与新增 FM/EA FC 风格社媒广场 + 原生 AI 邮件新闻系统）
+
+- **结构化交易方向与全链路视角防混淆**：
+  - [TransferEventWatcher.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TransferEventWatcher.cs)：直接读取原版 `TransferOfferContent.ContractData`（`ContractOffer`）与 `DataEmail.Author`，提取结构化 `StructuredOfferContext`（精确区分 `TeamInput` 买方/租入方、`TeamOutput` 卖方/出借方、续约、自由人、租期、报价/还价/挂牌价、谈判轮次、标的球员归属及原版按钮操作含义），并明确标注邮件正文中的“我们/我方”指代发件方而非玩家俱乐部；同时优化阵容变动日志为 `【我方引援/入队】` 与 `【我方离队/转出】`。
+  - [AiEcosystemEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)、[PressConferenceModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/PressConferenceModule.cs)、[SpecialPressModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/SpecialPressModule.cs)、[TeamMeetingModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TeamMeetingModule.cs)、[LiveTalkShowModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LiveTalkShowModule.cs)：补全俱乐部实况档案中的选手主力首发/替补席（含坐板凳周数）、位置、年龄、薪资、身价、合同到期、租借母队、退役计划与离队原因，补齐比赛赛事级别/LAN、我方与对手比分方向、MVP 归属（我方队员 vs 对手队员）及下一对手 VRS 排名与核心阵容；同步加固全部场景系统提示词的视角与买卖方向硬约束。
+- **FM / EA FC 风格「社媒广场」与原生收件箱 AI 新闻邮件**：
+  - 新增 [SocialMediaAndNewsModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/SocialMediaAndNewsModule.cs) 与 [ProLifeHubPanel.SocialFeedTab.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.SocialFeedTab.cs)，并在 [LifeStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/LifeStateStore.cs)、[MatchCenterConfig.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/MatchCenterConfig.cs)、[ProLifeHubPanel.AiAndPressTabs.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.AiAndPressTabs.cs)、[ProLifeHubPanel.TeamMeetingTab.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.TeamMeetingTab.cs) 接入持久化与 UI：
+    - 在 CSTV Tab 2 新增 `[社媒广场] 热搜 & 网友评论` 子页签，支持按「全部 / 权威媒评 / 贴吧热议 / 选手动态 / 官微董事会」筛选，动态渲染带认证徽章、热搜话题、赞转评与多立场网友高赞评论区的社媒卡片，并配实时热搜榜与舆论风向统计。
+    - 仅在已接入 AI 且 AI 成功生成内容时（未接 AI 时默认绝不发送），自动将发布会、特别发布会、董事会决议、直播爆火切片与手动生成的 AI 社媒头条通过原生 `DataEmails.Add` 投递至游戏收件箱（支持在社媒广场与 AI 配置页随时开关 `EnableAiSocialInboxEmails`），并防止自发新闻邮件回环触发转会监听。
+- **编译与部署验证**：全 6 插件 `Release` 编译 `0` 警告、`0` 错误；已创建原子备份 `backups/20261206_161314`，`HullMatchCenterAndLife.dll` 同步至游戏目录与独立 `Release\` 包且三端 SHA-256 一致（`CCF786DB329C8725...`）。
+
+### 补充修复（2026-12-06 — 修正原版还价阶段 `CounterOffer` 与被拒 `TransferPrice` 字段反转）
+
+- [TransferEventWatcher.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TransferEventWatcher.cs)、[SpecialPressModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/SpecialPressModule.cs)：适配游戏原版谈判数据结构特性——当 `ContractOffer.CounterOffer > 0`（还价回复阶段）时，将 `CounterOffer` 明确标为 **「对方最新还价（当前实际报价/要价）」**，将 `TransferPrice` 标为 **「我方被拒的上一轮要价/出价」**，并在特别发布会提示词中强制区分两者，避免 AI 把玩家被拒绝的旧要价误当成对方当前报价。
+- `EM.MatchCenterAndLife` `Release` 编译 `0` 警告、`0` 错误（SHA-256：`54D4C96F21FDA4CE...`），已同步更新独立 `Release\` 包（因游戏进程运行中，未强制覆盖游戏目录 DLL）。
+
+### 补充更新（2026-12-06 — 原版还价邮件正文只增不减明示对方最新报价/要价）
+
+- [TransferEventWatcher.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TransferEventWatcher.cs)、[MatchCenterPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/MatchCenterPlugin.cs)：新增 `BuildCounterOfferBodyNote` 并挂载 `EmailView.SetupBody` Postfix——仅在渲染层向还价阶段（`CounterOffer > 0`）的转会邮件正文末尾追加一行醒目提示（卖方显示「对方目前可接受的报价为 `$X`」，买方显示「对方目前开出的要价为 `$X`」，并附我方被拒旧价对照），不改动原版价格框显示，也不污染存档内的 `DataEmail` 原文。
+- `EM.MatchCenterAndLife` `Release` 编译 `0` 警告、`0` 错误，已同步至游戏目录与独立 `Release\` 包，三端 SHA-256 核对一致（`14B787F7095F4B4E...`）。
+
+## 2026-12-06（新增独立可卸载扩展包 `Hull Sell-On Clauses` 永久转会二转分成系统 MVP 第一期 + AI 特别发布会软桥接）
+
+- **新增独立可卸载插件 `src/EM.SellOnClauses` -> `HullSellOnClauses.dll`**（零外部插件硬依赖、不修改原版 `SlotData.mpack`，删除 `BepInEx\plugins\Hull Sell-On Clauses\` 即可彻底卸载）：
+  - **报价弹窗二转选择栏（[SellOnPopupUi.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnPopupUi.cs)）**：挂钩 `TransferOfferPopup`，在涉及玩家的永久转会（`TypeContract.FULLTIME`）弹窗内注入 `0% / 10% / 15% / 20% / 25% / 30%` 总价二转选择栏与实时等效价值/转售率/对方接受度提示；租借、挂牌与员工转会时自动隐藏。
+  - **谈判等效价接受度引擎（[SellOnValuationEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnValuationEngine.cs)、[SellOnHooks.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnHooks.cs)）**：综合选手年龄/潜力/评分/退役倾向、俱乐部层级与非线性抵触曲线，在 `ContractEngine.TickDueTransferOfferReplies` 评估期通过 `Finalizer` 安全回滚机制让买方提供二转换取真实现金让步、卖方索要过高二转时触发对方还价/拒绝，且绝不篡改真实转会费显示与扣款。
+  - **二次转出自动分账与收件箱财务通知（[SellOnStateStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnStateStore.cs)、[SellOnHooks.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnHooks.cs)）**：按槽位+生涯隔离的原子 JSON 持久化（`.tmp` + `Flush(true)` + `.bak` 恢复），跨线程安全派发至 Unity 主线程执行 `DataFinances.AddBudget` 预算划转与 `DataEmails.Add` 财务通知；自由离队/退役/原受益方回购自动核销。
+  - **二转条款一览面板（[SellOnOverviewPanel.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnOverviewPanel.cs)）**：支持 `F4`（可配置，已加 `TMP_InputField.isFocused` 防误触）打开三页签面板（我方分成权 / 我方分成义务 / 历史已结算账单）。
+- **AI 特别发布会反射软桥接（[SellOnBridgeApi.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SellOnClauses/SellOnBridgeApi.cs)、[TransferEventWatcher.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TransferEventWatcher.cs)、[SpecialPressModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/SpecialPressModule.cs)）**：
+  - `EM.MatchCenterAndLife` 仅通过运行时反射探测 `HullSellOnClauses`：启用时自动将当前报价附带的真实二转比例注入 `moneyTerms` 并允许 AI 记者/经理真实讨论二转；卸载后自动切换为禁止虚构二转条款的提示约束，保持零耦合。
+- **构建与三方同步验证**：更新 [sync-to-game.ps1](file:///c:/AI%20A/EM2026-ModSuite/tools/sync-to-game.ps1) 与独立发布包 `Release\Hull Sell-On Clauses\`；全量 7 个插件 `Release` 编译 `0` 警告 `0` 错误，`HullSellOnClauses.dll`（`53081DA1A2A96C91B5A60D45FCFAF7B6A40AA64D0019DE5759AD38B797546AA5`）与 `HullMatchCenterAndLife.dll`（`7C81D79F3838041443B61EAF5A4781B9224803BDEC916A4D2EFE14478D049CEA`）工作区/游戏目录/Release 三方 SHA-256 完全一致。
+
+### 2026-12-06 · 整理发布文件
+
+- 将临时 BUG 检查报告、轮次汇总和静态审计报告移出发布提交，保留本地副本，并忽略同类临时报告。

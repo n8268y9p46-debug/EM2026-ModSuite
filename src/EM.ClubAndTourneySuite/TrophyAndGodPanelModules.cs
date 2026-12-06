@@ -7,7 +7,6 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using BepInEx.Logging;
-using EM.AiBridgeProbe;
 using EM.ZhAndVrsPatch;
 using HarmonyLib;
 using UnityEngine;
@@ -328,10 +327,15 @@ namespace EM.ClubAndTourneySuite
         private static ManualLogSource _log;
         private static Harmony _harmony;
         private static Type _gpType;
+        private static Type _gpPluginType;
         private static FieldInfo _fVisible;
         private static FieldInfo _fLiveVisible;
         private static FieldInfo _fMatchVisible;
         private static FieldInfo _fChineseLocalization;
+        private static FieldInfo _fDebugModeConfig;
+        private static MethodInfo _mSetGameUiBlocked;
+        private static PropertyInfo _pInternalInputAccess;
+        private static PropertyInfo _pOverlayInputBlocked;
         private static object _gpInstance;
         private static bool _liveDictInjected;
         private static Dictionary<string, string> _zhOverrides = new(StringComparer.OrdinalIgnoreCase);
@@ -347,6 +351,26 @@ namespace EM.ClubAndTourneySuite
             TryConnect(quietIfMissing: false);
         }
 
+        private static Type FindTypeNoScan(string typeName)
+        {
+            if (string.IsNullOrWhiteSpace(typeName)) return null;
+            var direct = Type.GetType(typeName, throwOnError: false);
+            if (direct != null) return direct;
+            var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            for (int i = 0; i < assemblies.Length; i++)
+            {
+                var asm = assemblies[i];
+                if (asm == null) continue;
+                try
+                {
+                    var found = asm.GetType(typeName, throwOnError: false, ignoreCase: false);
+                    if (found != null) return found;
+                }
+                catch { }
+            }
+            return null;
+        }
+
         public static bool TryConnect(bool quietIfMissing = true)
         {
             if (_gpType != null)
@@ -358,7 +382,7 @@ namespace EM.ClubAndTourneySuite
 
             try
             {
-                _gpType = SdkHookCompatModule.FindTypeNoScan("ESM26.GodPanel.GodPanelBehaviour");
+                _gpType = FindTypeNoScan("ESM26.GodPanel.GodPanelBehaviour");
                 if (_gpType == null)
                 {
                     if (!quietIfMissing)
@@ -367,10 +391,17 @@ namespace EM.ClubAndTourneySuite
                 }
 
                 const BindingFlags bf = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+                const BindingFlags sbf = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
                 _fVisible = _gpType.GetField("_visible", bf);
                 _fLiveVisible = _gpType.GetField("_liveEditorVisible", bf);
                 _fMatchVisible = _gpType.GetField("_matchInspectorVisible", bf);
                 _fChineseLocalization = _gpType.GetField("_chineseLocalization", bf);
+                _mSetGameUiBlocked = _gpType.GetMethod("SetGameUiBlocked", bf);
+                _pInternalInputAccess = _gpType.GetProperty("InternalInputAccess", sbf);
+                _pOverlayInputBlocked = _gpType.GetProperty("OverlayInputBlocked", sbf);
+                _gpPluginType = FindTypeNoScan("ESM26.GodPanel.GodPanelPlugin");
+                if (_gpPluginType != null)
+                    _fDebugModeConfig = _gpPluginType.GetField("DebugModeConfig", sbf);
 
                 // Hook GodPanel lifecycle + localization + visual button text
                 PatchSafe(_harmony, "DrawInternal", prefix: nameof(OnGodPanelDrawPrefix));
@@ -544,6 +575,50 @@ namespace EM.ClubAndTourneySuite
             catch { return false; }
         }
 
+        public static bool CheckKeyDownBypassingGodPanel(KeyCode key)
+        {
+            if (_pInternalInputAccess == null)
+                return Input.GetKeyDown(key);
+
+            bool prev = false;
+            try
+            {
+                prev = (bool)_pInternalInputAccess.GetValue(null);
+                _pInternalInputAccess.SetValue(null, true);
+                return Input.GetKeyDown(key);
+            }
+            catch
+            {
+                return Input.GetKeyDown(key);
+            }
+            finally
+            {
+                try { _pInternalInputAccess.SetValue(null, prev); } catch { }
+            }
+        }
+
+        public static bool CheckMouseUpBypassingGodPanel(int button)
+        {
+            if (_pInternalInputAccess == null)
+                return Input.GetMouseButtonUp(button);
+
+            bool prev = false;
+            try
+            {
+                prev = (bool)_pInternalInputAccess.GetValue(null);
+                _pInternalInputAccess.SetValue(null, true);
+                return Input.GetMouseButtonUp(button);
+            }
+            catch
+            {
+                return Input.GetMouseButtonUp(button);
+            }
+            finally
+            {
+                try { _pInternalInputAccess.SetValue(null, prev); } catch { }
+            }
+        }
+
         public static void CloseAllGodPanels()
         {
             if (_gpInstance == null) return;
@@ -552,6 +627,8 @@ namespace EM.ClubAndTourneySuite
                 _fVisible?.SetValue(_gpInstance, false);
                 _fLiveVisible?.SetValue(_gpInstance, false);
                 _fMatchVisible?.SetValue(_gpInstance, false);
+                try { _mSetGameUiBlocked?.Invoke(_gpInstance, new object[] { false }); } catch { }
+                try { _pOverlayInputBlocked?.SetValue(null, false); } catch { }
             }
             catch { }
         }
@@ -562,9 +639,24 @@ namespace EM.ClubAndTourneySuite
             try
             {
                 CloseAllGodPanels();
+                if (which == "match" && _fDebugModeConfig != null)
+                {
+                    // GodPanel auto-closes Match Inspector immediately when DebugModeConfig.Value is false.
+                    try
+                    {
+                        var cfgEntry = _fDebugModeConfig.GetValue(null);
+                        var valProp = cfgEntry?.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
+                        if (valProp != null && valProp.CanWrite)
+                            valProp.SetValue(cfgEntry, true);
+                    }
+                    catch { }
+                }
+
                 if (which == "main") _fVisible?.SetValue(_gpInstance, true);
                 else if (which == "live") _fLiveVisible?.SetValue(_gpInstance, true);
                 else if (which == "match") _fMatchVisible?.SetValue(_gpInstance, true);
+
+                try { _mSetGameUiBlocked?.Invoke(_gpInstance, new object[] { true }); } catch { }
                 return true;
             }
             catch { return false; }

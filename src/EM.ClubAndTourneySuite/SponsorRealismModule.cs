@@ -6,7 +6,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BepInEx.Logging;
-using EM.AiBridgeProbe;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using TMPro;
@@ -81,6 +80,7 @@ namespace EM.ClubAndTourneySuite
         private static readonly Dictionary<string, Texture2D> _shirtTexCache = new(StringComparer.OrdinalIgnoreCase);
         // Selected SponsorType per SponsorFilterValues pointer read from UI controls.
         private static readonly Dictionary<IntPtr, SponsorType?> _trackedFilterType = new();
+        private static SponsorFiltersPanel _activeFiltersPanel;
         private static SponsorType? _lastSelectedFilterType;
         private static readonly List<(int index, string id)> _stashedTeamSponsorIds = new();
         private static DataTeam _stashedTeam;
@@ -123,8 +123,8 @@ namespace EM.ClubAndTourneySuite
                 PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.SponsorLetter), prefix: nameof(OnSponsorLetterPrefix));
                 PatchSafe(harmony, typeof(ChooseSponsorPrefab), nameof(ChooseSponsorPrefab.Init), postfix: nameof(OnChooseSponsorPrefabInitPostfix));
                 PatchSafe(harmony, typeof(SponsorFiltersPanel), nameof(SponsorFiltersPanel.FillOptions), postfix: nameof(OnSponsorFiltersFillOptionsPostfix));
-                // Hook RefilterKeepingSelection for synchronous ReadControls/ResetAll filter updates.
-                PatchSafe(harmony, typeof(SponsorFiltersPanel), nameof(SponsorFiltersPanel.ReadControls), prefix: nameof(OnSponsorFiltersReadControlsPrefix));
+                // Sync filter selections via RefilterKeepingSelection, CheckSearch, and SponsorFilter.Matches
+                // rather than hooking SponsorFiltersPanel.ReadControls (SHARED_RVA with <Init>b__34_0).
                 PatchSafe(harmony, typeof(SponsorFiltersPanel), nameof(SponsorFiltersPanel.ResetAll), prefix: nameof(OnSponsorFiltersResetAllPrefix));
                 PatchSafe(harmony, typeof(SponsorFilterValues), nameof(SponsorFilterValues.Clear), prefix: nameof(OnSponsorFilterValuesClearPrefix));
                 PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.RefilterKeepingSelection), prefix: nameof(OnChooseOfSponsorsFiltersChangedPrefix));
@@ -448,6 +448,13 @@ namespace EM.ClubAndTourneySuite
 
             try
             {
+                _securitySponsorIds.Clear();
+                _telecomSponsorIds.Clear();
+                _hostingSponsorIds.Clear();
+                _heavyMachinerySponsorIds.Clear();
+                _charitySponsorIds.Clear();
+                _aiSponsorIds.Clear();
+
                 if (File.Exists(CustomSponsorsPath))
                 {
                     _customSponsors = JsonSerializer.Deserialize<List<CustomSponsorDef>>(File.ReadAllText(CustomSponsorsPath, Encoding.UTF8)) ?? new();
@@ -590,6 +597,7 @@ namespace EM.ClubAndTourneySuite
         private static void OnSponsorFiltersFillOptionsPostfix(SponsorFiltersPanel __instance)
         {
             if (__instance == null) return;
+            _activeFiltersPanel = __instance;
             try
             {
                 var opts = __instance._typeOptions;
@@ -687,21 +695,22 @@ namespace EM.ClubAndTourneySuite
             catch { }
         }
 
-        private static void OnSponsorFiltersReadControlsPrefix(SponsorFiltersPanel __instance)
-        {
-            SyncTrackedFilterFromPanel(__instance);
-        }
-
         private static void OnChooseOfSponsorsFiltersChangedPrefix(ChooseOfSponsors __instance)
         {
             if (__instance != null && __instance._filters != null)
+            {
+                _activeFiltersPanel = __instance._filters;
                 SyncTrackedFilterFromPanel(__instance._filters);
+            }
         }
 
         private static void OnChooseOfSponsorsCheckSearchPrefix(ChooseOfSponsors __instance)
         {
             if (__instance != null && __instance._filters != null)
+            {
+                _activeFiltersPanel = __instance._filters;
                 SyncTrackedFilterFromPanel(__instance._filters);
+            }
         }
 
         private static void OnSponsorFiltersResetAllPrefix(SponsorFiltersPanel __instance)
@@ -733,6 +742,16 @@ namespace EM.ClubAndTourneySuite
         {
             filterType = default;
             if (values == null) return false;
+
+            if (_activeFiltersPanel != null)
+            {
+                try
+                {
+                    if (_activeFiltersPanel.Values != null && _activeFiltersPanel.Values.Pointer == values.Pointer)
+                        SyncTrackedFilterFromPanel(_activeFiltersPanel);
+                }
+                catch { }
+            }
 
             if (_trackedFilterType.TryGetValue(values.Pointer, out var tracked))
             {
@@ -1089,7 +1108,8 @@ namespace EM.ClubAndTourneySuite
                 bool isSigned = sp.Status == SponsorStatus.ContractSigned;
                 if (forceRefresh && existingCount > 0)
                 {
-                    // Auto-claim any completed-but-unclaimed quests on signed sponsors before rotating
+                    // Auto-claim any completed-but-unclaimed quests on signed sponsors before rotating;
+                    // if any completed reward fails to claim, keep existing quests intact so player rewards are never lost!
                     if (isSigned && sp.SponsorQuests != null)
                     {
                         var qList = Il2CppListUtil.ToManaged(sp.SponsorQuests);
@@ -1098,7 +1118,11 @@ namespace EM.ClubAndTourneySuite
                             var q = qList[i];
                             if (q != null && q.IsCompleted && !q.IsClaimed)
                             {
-                                try { q.ClaimReward(); autoClaimed++; } catch { }
+                                try { q.ClaimReward(); } catch { }
+                                if (q.IsClaimed)
+                                    autoClaimed++;
+                                else
+                                    return false;
                             }
                         }
                     }
@@ -1150,7 +1174,7 @@ namespace EM.ClubAndTourneySuite
                 if (filled > 0 || charityCleared > 0)
                 {
                     _log?.LogInfo($"[SponsorQuests] Backfilled native quests for {filled} commercial sponsors; cleared quests on {charityCleared} charity sponsors.");
-                    ProbeStore.RecordEvent("sponsor_quests_backfill", $"Filled={filled}, CharityCleared={charityCleared}");
+                    SafeSuiteBridge.RecordEvent("sponsor_quests_backfill", $"Filled={filled}, CharityCleared={charityCleared}");
                 }
             }
             catch (Exception ex)
@@ -1177,7 +1201,7 @@ namespace EM.ClubAndTourneySuite
                 }
                 try { SponsorsEventEngine.OnChanged?.Invoke(); } catch { }
                 _log?.LogInfo($"[SponsorQuests] {reason} -> Rotated quests for {rotated}/{list.Count} sponsors (autoClaimed={autoClaimed}).");
-                ProbeStore.RecordEvent("sponsor_quests_rotated", $"Reason={reason}, Rotated={rotated}, AutoClaimed={autoClaimed}");
+                SafeSuiteBridge.RecordEvent("sponsor_quests_rotated", $"Reason={reason}, Rotated={rotated}, AutoClaimed={autoClaimed}");
             }
             catch (Exception ex)
             {
@@ -1249,11 +1273,20 @@ namespace EM.ClubAndTourneySuite
                 if (hideCount <= 0) return;
 
                 HashSet<string> sellerIds = null;
+                HashSet<int> sellerCats = null;
                 if (seller?.SponsorList != null && seller.SponsorList.Count > 0)
                 {
                     sellerIds = new HashSet<string>(StringComparer.Ordinal);
+                    sellerCats = new HashSet<int>();
                     for (int i = 0; i < seller.SponsorList.Count; i++)
-                        sellerIds.Add(seller.SponsorList.get_Item(i));
+                    {
+                        string sellerSid = seller.SponsorList.get_Item(i);
+                        if (string.IsNullOrEmpty(sellerSid)) continue;
+                        sellerIds.Add(sellerSid);
+                        var sellerSp = DataSponsors.Get(sellerSid);
+                        if (sellerSp != null)
+                            sellerCats.Add(GetEffectiveCategory(sellerSp));
+                    }
                 }
 
                 var chosenIndices = new List<int>(hideCount);
@@ -1263,13 +1296,20 @@ namespace EM.ClubAndTourneySuite
                     {
                         string sid = buyer.SponsorList.get_Item(i);
                         if (sellerIds.Contains(sid)) continue;
+                        var buyerSp = DataSponsors.Get(sid);
+                        if (buyerSp != null && sellerCats != null && sellerCats.Contains(GetEffectiveCategory(buyerSp)))
+                            continue;
                         chosenIndices.Add(i);
                     }
                 }
-                for (int i = teamCount - 1; i >= 0 && chosenIndices.Count < hideCount; i--)
+                // Only stash non-conflicting sponsors so buyouts never bypass same-category exclusivity!
+                if (sellerIds == null)
                 {
-                    if (chosenIndices.Contains(i)) continue;
-                    chosenIndices.Add(i);
+                    for (int i = teamCount - 1; i >= 0 && chosenIndices.Count < hideCount; i--)
+                    {
+                        if (chosenIndices.Contains(i)) continue;
+                        chosenIndices.Add(i);
+                    }
                 }
 
                 if (chosenIndices.Count == 0) return;
@@ -1622,8 +1662,8 @@ namespace EM.ClubAndTourneySuite
                             sp.Description = isZh ? (def.DescriptionZh ?? def.DescriptionEn ?? def.Name) : (def.DescriptionEn ?? def.DescriptionZh ?? def.Name);
                             if (!isChar)
                             {
+                                // Only generate quest definitions while Available; vanilla initializes quest event listeners when signed!
                                 try { sp.GenerateNewQuests(); } catch { }
-                                try { sp.InitializeQuest(); } catch { }
                             }
 
                             DataSponsors.Add(sp);
@@ -1646,7 +1686,7 @@ namespace EM.ClubAndTourneySuite
                     LastInjectedCount += injected;
                     LastDescRewrittenCount = Math.Max(LastDescRewrittenCount, descUpdated);
                     _log?.LogInfo($"[SponsorRealism] Applied: renamed={renamed}, countriesFixed={countriesFixed}, injected={injected}, Security={_securitySponsorIds.Count}, Telecom={_telecomSponsorIds.Count}, Hosting={_hostingSponsorIds.Count}, desc={descUpdated}.");
-                    ProbeStore.RecordEvent("sponsor_realism", $"Renamed={renamed}, Countries={countriesFixed}, Injected={injected}, Security={_securitySponsorIds.Count}, Telecom={_telecomSponsorIds.Count}, Hosting={_hostingSponsorIds.Count}");
+                    SafeSuiteBridge.RecordEvent("sponsor_realism", $"Renamed={renamed}, Countries={countriesFixed}, Injected={injected}, Security={_securitySponsorIds.Count}, Telecom={_telecomSponsorIds.Count}, Hosting={_hostingSponsorIds.Count}");
                 }
             }
             catch (Exception ex)

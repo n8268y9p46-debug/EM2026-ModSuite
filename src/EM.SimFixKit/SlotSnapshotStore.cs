@@ -29,6 +29,11 @@ namespace EM.SimFixKit
             public Dictionary<string, string> Files { get; set; }
         }
 
+        private sealed class PermanentRestoreMismatchException : IOException
+        {
+            public PermanentRestoreMismatchException(string message) : base(message) { }
+        }
+
         private static void RejectLink(FileSystemInfo item)
         {
             if ((item.Attributes & FileAttributes.ReparsePoint) != 0)
@@ -105,6 +110,15 @@ namespace EM.SimFixKit
         private static bool Equal(Dictionary<string, string> left, Dictionary<string, string> right) =>
             left != null && left.Count == right.Count && right.All(kv => left.TryGetValue(kv.Key, out var v) && v == kv.Value);
 
+        private static bool EqualCoreGameFiles(Dictionary<string, string> left, Dictionary<string, string> right)
+        {
+            if (left == null || right == null) return false;
+            return left.TryGetValue("SlotData.mpack", out var lData) &&
+                   right.TryGetValue("SlotData.mpack", out var rData) &&
+                   !string.IsNullOrEmpty(lData) &&
+                   string.Equals(lData, rData, StringComparison.Ordinal);
+        }
+
         private static Manifest ReadManifest(string dir) =>
             JsonSerializer.Deserialize<Manifest>(File.ReadAllText(Path.Combine(dir, "manifest.json"))) ??
             throw new InvalidDataException("Missing snapshot manifest.");
@@ -112,7 +126,7 @@ namespace EM.SimFixKit
         private static IEnumerable<string> Ordered(string dir) =>
             Directory.GetDirectories(dir, "snapshot_*").OrderByDescending(x => x, StringComparer.Ordinal);
 
-        public bool Capture(string slot, int keep)
+        public bool Capture(string slot, int keep, bool manual = false)
         {
             lock (gate)
             {
@@ -131,7 +145,10 @@ namespace EM.SimFixKit
                     try
                     {
                         var previous = ReadManifest(last);
-                        if (previous.Slot == slot && previous.Career == career && Equal(previous.Files, liveBefore) &&
+                        bool unchanged = manual
+                            ? Equal(previous.Files, liveBefore)
+                            : EqualCoreGameFiles(previous.Files, liveBefore);
+                        if (previous.Slot == slot && previous.Career == career && unchanged &&
                             Equal(previous.Files, Inventory(Path.Combine(last, "slot"), slot, false))) return false;
                     }
                     catch (IOException) { /* Publish a fresh complete snapshot if the old one is incomplete. */ }
@@ -169,31 +186,62 @@ namespace EM.SimFixKit
                 if (!Directory.Exists(dir)) throw new IOException("当前生涯暂无完整快照，请先按 F7。");
                 if (Directory.GetDirectories(dir, "restore_*.ready").Length != 0) throw new IOException("已有回档等待重启。");
                 var current = Inventory(live, slot, true);
-                string source = Ordered(dir).FirstOrDefault(x =>
+
+                int skippedCorrupt = 0;
+                var orderedDirs = Ordered(dir).ToList();
+
+                // Pass 1: Prefer snapshots whose core vanilla save (SlotData.mpack) predates/differs from current disk state,
+                // so sidecar mod JSON updates written after today's autosave never hijack F8 into restoring today's save.
+                // Pass 2: Fallback if only sidecar files changed and no older SlotData.mpack snapshot exists.
+                for (int pass = 0; pass < 2; pass++)
                 {
-                    try
+                    foreach (string candidateDir in orderedDirs)
                     {
-                        var candidate = ReadManifest(x);
-                        return candidate.Slot == slot && candidate.Career == career && !Equal(candidate.Files, current);
+                        Manifest manifest;
+                        try
+                        {
+                            manifest = ReadManifest(candidateDir);
+                            if (manifest.Slot != slot || manifest.Career != career)
+                                continue;
+                            if (pass == 0)
+                            {
+                                if (EqualCoreGameFiles(manifest.Files, current))
+                                    continue;
+                            }
+                            else
+                            {
+                                if (!EqualCoreGameFiles(manifest.Files, current) || Equal(manifest.Files, current))
+                                    continue;
+                            }
+                        }
+                        catch (IOException) { if (pass == 0) skippedCorrupt++; continue; }
+                        catch (JsonException) { if (pass == 0) skippedCorrupt++; continue; }
+                        catch (InvalidDataException) { if (pass == 0) skippedCorrupt++; continue; }
+
+                        string id = Guid.NewGuid().ToString("N");
+                        string temp = Path.Combine(dir, ".queue_" + id);
+                        string payload = Path.Combine(temp, "slot");
+                        Directory.CreateDirectory(payload);
+                        try
+                        {
+                            if (!Equal(manifest.Files, Inventory(Path.Combine(candidateDir, "slot"), slot, false, payload)))
+                            {
+                                if (pass == 0) skippedCorrupt++;
+                                continue;
+                            }
+                            File.Copy(Path.Combine(candidateDir, "manifest.json"), Path.Combine(temp, "manifest.json"));
+                            Directory.Move(temp, Path.Combine(dir, "restore_" + id + ".ready"));
+                            return;
+                        }
+                        catch (IOException) { if (pass == 0) skippedCorrupt++; continue; }
+                        catch (InvalidDataException) { if (pass == 0) skippedCorrupt++; continue; }
+                        finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
                     }
-                    catch (IOException) { return false; }
-                    catch (JsonException) { return false; }
-                    catch (InvalidDataException) { return false; }
-                });
-                if (source == null) throw new IOException("尚无早于当前磁盘状态的完整快照。");
-                var manifest = ReadManifest(source);
-                string id = Guid.NewGuid().ToString("N");
-                string temp = Path.Combine(dir, ".queue_" + id);
-                string payload = Path.Combine(temp, "slot");
-                Directory.CreateDirectory(payload);
-                try
-                {
-                    if (manifest.Slot != slot || !Equal(manifest.Files, Inventory(Path.Combine(source, "slot"), slot, false, payload)))
-                        throw new InvalidDataException("Snapshot verification failed.");
-                    File.Copy(Path.Combine(source, "manifest.json"), Path.Combine(temp, "manifest.json"));
-                    Directory.Move(temp, Path.Combine(dir, "restore_" + id + ".ready"));
                 }
-                finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+
+                if (skippedCorrupt > 0)
+                    throw new InvalidDataException($"未能找到校验通过的更早完整快照（已跳过 {skippedCorrupt} 个损坏快照）。");
+                throw new IOException("尚无早于当前磁盘状态的完整快照。");
             }
         }
 
@@ -212,8 +260,38 @@ namespace EM.SimFixKit
                 foreach (string transaction in Directory.GetDirectories(dir, "restore_*.ready"))
                 {
                     try { Apply(slot, transaction, log); log("Restored complete slot " + slot); }
+                    catch (PermanentRestoreMismatchException ex)
+                    {
+                        QuarantineTransaction(transaction, ex.Message, log);
+                    }
+                    catch (InvalidDataException ex)
+                    {
+                        QuarantineTransaction(transaction, ex.Message, log);
+                    }
+                    catch (JsonException ex)
+                    {
+                        QuarantineTransaction(transaction, ex.Message, log);
+                    }
                     catch (Exception ex) { log("Restore failed for " + slot + ": " + ex.Message); }
                 }
+            }
+        }
+
+        private static void QuarantineTransaction(string transaction, string reason, Action<string> log)
+        {
+            try
+            {
+                if (!Directory.Exists(transaction)) return;
+                string parent = Path.GetDirectoryName(transaction);
+                string baseName = Path.GetFileNameWithoutExtension(transaction);
+                string uniq = Guid.NewGuid().ToString("N").Substring(0, 6);
+                string dest = Path.Combine(parent, $"_quarantined_{baseName}_{DateTime.UtcNow:yyyyMMdd_HHmmss}_{uniq}");
+                Directory.Move(transaction, dest);
+                log?.Invoke($"Quarantined invalid/mismatched pending restore '{Path.GetFileName(transaction)}' -> '{Path.GetFileName(dest)}': {reason}");
+            }
+            catch (Exception qex)
+            {
+                log?.Invoke($"Restore rejected ({reason}) and quarantine failed: {qex.Message}");
             }
         }
 
@@ -229,17 +307,26 @@ namespace EM.SimFixKit
             {
                 if (Directory.Exists(payload))
                 {
+                    string manifestPath = Path.Combine(transaction, "manifest.json");
+                    if (!File.Exists(manifestPath))
+                        throw new InvalidDataException("Pending snapshot manifest.json is missing.");
                     var manifest = ReadManifest(transaction);
                     if (manifest.Slot != slot || !Equal(manifest.Files, Inventory(payload, slot, false)))
                         throw new InvalidDataException("Pending snapshot verification failed.");
                     if (Directory.Exists(live))
                     {
-                        if (Directory.Exists(backup) || manifest.Career != readCareer(slot))
-                            throw new IOException("Slot identity or transaction state changed.");
+                        if (Directory.Exists(backup))
+                            throw new IOException("Transaction backup directory already exists.");
+                        if (manifest.Career != readCareer(slot))
+                            throw new PermanentRestoreMismatchException("Slot career identity changed since restore was queued.");
                         Directory.Move(live, backup);
                     }
                     else if (!Directory.Exists(backup)) throw new IOException("Original slot missing.");
                     Directory.Move(payload, live);
+                }
+                else if (Directory.Exists(live) && !Directory.Exists(backup))
+                {
+                    throw new InvalidDataException("Pending restore transaction is missing payload directory while live slot is intact.");
                 }
                 if (!Directory.Exists(live) || !Directory.Exists(backup)) throw new IOException("Incomplete restore transaction.");
 

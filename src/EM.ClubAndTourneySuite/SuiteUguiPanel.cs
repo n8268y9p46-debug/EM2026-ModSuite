@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using BepInEx;
-using EM.AiBridgeProbe;
 using EM.ZhAndVrsPatch;
 using TMPro;
 using UnityEngine;
@@ -23,6 +22,8 @@ namespace EM.ClubAndTourneySuite
         private GameObject _canvasGo;
         private GameObject _mainPanelGo;
         private GameObject _returnPillGo;
+        private RectTransform _returnSwitchBtnRt;
+        private RectTransform _returnCloseBtnRt;
         private GameObject _disbandedBannerGo;
         private TextMeshProUGUI _disbandedBannerTxt;
 
@@ -186,7 +187,7 @@ namespace EM.ClubAndTourneySuite
             UnityEngine.Object.DontDestroyOnLoad(_canvasGo);
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 29000;
+            canvas.sortingOrder = 30050;
             var scaler = _canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
@@ -210,6 +211,8 @@ namespace EM.ClubAndTourneySuite
             var all = _canvasGo.GetComponentsInChildren<TextMeshProUGUI>(true);
             for (int i = 0; i < all.Length; i++)
                 if (all[i] != null) all[i].font = _font;
+            if (_searchInput != null)
+                _searchInput.fontAsset = _font;
         }
 
         private static TMP_FontAsset FindGameChineseFont()
@@ -260,18 +263,41 @@ namespace EM.ClubAndTourneySuite
             rt.sizeDelta = new Vector2(310f, 46f);
             rt.anchoredPosition = new Vector2(-18f, -14f);
 
-            CreateButton(_returnPillGo.transform, "切回 F9 增强套件", 16f, ColAccent,
+            var (swBg, _) = CreateButton(_returnPillGo.transform, "切回 F9 增强套件", 16f, ColAccent,
                 new Vector2(6f, 6f), new Vector2(204f, 34f), () =>
                 {
                     GodPanelBridgeModule.CloseAllGodPanels();
                     SetVisible(true);
                 });
+            _returnSwitchBtnRt = swBg != null ? swBg.rectTransform : null;
 
-            CreateButton(_returnPillGo.transform, "关闭", 16f, ColDanger,
+            var (clBg, _) = CreateButton(_returnPillGo.transform, "关闭", 16f, ColDanger,
                 new Vector2(216f, 6f), new Vector2(88f, 34f), () =>
                 {
                     GodPanelBridgeModule.CloseAllGodPanels();
                 });
+            _returnCloseBtnRt = clBg != null ? clBg.rectTransform : null;
+        }
+
+        public void TickReturnPillInputBypass()
+        {
+            if (_returnPillGo == null || !_returnPillGo.activeInHierarchy) return;
+            if (!GodPanelBridgeModule.IsAnyGodPanelOpen()) return;
+            if (!GodPanelBridgeModule.CheckMouseUpBypassingGodPanel(0)) return;
+            try
+            {
+                Vector2 pos = Input.mousePosition;
+                if (_returnSwitchBtnRt != null && RectTransformUtility.RectangleContainsScreenPoint(_returnSwitchBtnRt, pos, null))
+                {
+                    GodPanelBridgeModule.CloseAllGodPanels();
+                    SetVisible(true);
+                }
+                else if (_returnCloseBtnRt != null && RectTransformUtility.RectangleContainsScreenPoint(_returnCloseBtnRt, pos, null))
+                {
+                    GodPanelBridgeModule.CloseAllGodPanels();
+                }
+            }
+            catch { }
         }
 
         private void BuildMainPanel(Transform root)
@@ -474,14 +500,18 @@ namespace EM.ClubAndTourneySuite
                     RefreshTeamList();
                 });
 
-            // Hint + counter line (top 50, height 28)
-            _teamCountTxt = CreateLabel(page.transform,
+            // Hint + counter bar anchored to top (top 48..76, safely above TeamScroll topInset 80)
+            var hintBar = new GameObject("HintBar");
+            hintBar.transform.SetParent(page.transform, false);
+            SetTopStretch(hintBar.AddComponent<RectTransform>(), 48f, 28f);
+
+            _teamCountTxt = CreateLabel(hintBar.transform,
                 "深度恢复检查本生涯的空阵容，可先预览球队和选手。",
                 15f, ColTextSub, TextAlignmentOptions.MidlineLeft);
-            SetTopStretch(_teamCountTxt.rectTransform, 48f, 28f, 6f, 380f);
+            SetTopStretch(_teamCountTxt.rectTransform, 0f, 28f, 6f, 380f);
 
-            CreateButton(page.transform, "预览空阵容", 14f, ColPurple,
-                new Vector2(730f, 48f), new Vector2(176f, 28f), () =>
+            CreateButton(hintBar.transform, "预览空阵容", 14f, ColPurple,
+                new Vector2(730f, 0f), new Vector2(176f, 28f), () =>
                 {
                     string preview = BankruptTeamModule.ReviewDeepRecoveryPreview(out var rows);
                     for (int i = _teamListContent.childCount - 1; i >= 0; i--)
@@ -500,8 +530,8 @@ namespace EM.ClubAndTourneySuite
                     LayoutRebuilder.ForceRebuildLayoutImmediate(_teamListContent.GetComponent<RectTransform>());
                     SetStatus(rows.Count > 0 ? $"已生成 {rows.Count} 支空阵容恢复预览，请在下方逐队核对选手后点击「确认按预览恢复」。" : preview);
                 });
-            CreateButton(page.transform, "确认按预览恢复", 14f, ColOn,
-                new Vector2(914f, 48f), new Vector2(186f, 28f), () =>
+            CreateButton(hintBar.transform, "确认按预览恢复", 14f, ColOn,
+                new Vector2(914f, 0f), new Vector2(186f, 28f), () =>
                 {
                     SetStatus(BankruptTeamModule.ReviewDeepRecovery(true));
                     RefreshTeamList();
@@ -765,7 +795,7 @@ namespace EM.ClubAndTourneySuite
             CreateButton(actionCard.transform, "立即热重载词库 / 赞助商并全屏刷新 VRS", 16f, ColAccent,
                 new Vector2(18f, 200f), new Vector2(520f, 40f), () =>
                 {
-                    BridgeBus.RaiseReloadLocalization();
+                    SafeSuiteBridge.TriggerReloadAll();
                     RefreshZhVrsVisuals();
                     SetStatus($"已热重载中文词库、赞助商真实化(400原版+{SponsorRealismModule.CustomPoolCount}自定义)并刷新全屏 VRS 文案！");
                 });
@@ -793,14 +823,7 @@ namespace EM.ClubAndTourneySuite
                 {
                     try
                     {
-                        Directory.CreateDirectory(ProbeStore.ProbeDir);
-                        File.WriteAllText(Path.Combine(ProbeStore.ProbeDir, "untranslated_ui.json"),
-                            JsonSerializer.Serialize(ProbeStore.GetUntranslated(2000), new JsonSerializerOptions
-                            {
-                                WriteIndented = true,
-                                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                            }), Encoding.UTF8);
-                        SetStatus($"已导出未汉化 UI 文本清单至：{ProbeStore.ProbeDir}");
+                        SetStatus(SafeSuiteBridge.ExportUntranslatedJson());
                     }
                     catch (Exception ex) { SetStatus($"导出失败: {ex.Message}"); }
                 });
@@ -931,7 +954,7 @@ namespace EM.ClubAndTourneySuite
 
             if (_zhStatsTxt != null)
             {
-                int captured = ProbeStore.GetUntranslated(10000).Count;
+                int captured = SafeSuiteBridge.GetUntranslatedCount();
                 _zhStatsTxt.text =
                     $"赞助商状态：已重命名 {SponsorRealismModule.LastRenamedCount} 家 | 归属国修正 {SponsorRealismModule.LastCountryFixedCount} 家 | 新增池 {SponsorRealismModule.CustomPoolCount} 家（已注入 {SponsorRealismModule.LastInjectedCount}）| 简介 {SponsorRealismModule.LastDescRewrittenCount} 条\n" +
                     $"AI 调试桥监听地址：http://127.0.0.1:27499/health （支持 /snapshot /tactics /tournaments /i18n/dump /i18n/reload /inspect/ui）\n" +
@@ -1454,6 +1477,9 @@ namespace EM.ClubAndTourneySuite
 
             var txt = CreateLabel(areaGo.transform, "", 16f, Color.white, TextAlignmentOptions.MidlineLeft);
             StretchFull(txt.rectTransform, 0f, 0f);
+            txt.enableWordWrapping = false;
+            txt.overflowMode = TextOverflowModes.Overflow;
+            txt.richText = false;
 
             var input = go.AddComponent<TMP_InputField>();
             input.targetGraphic = bg;
@@ -1462,7 +1488,11 @@ namespace EM.ClubAndTourneySuite
             input.placeholder = ph;
             if (_font != null) input.fontAsset = _font;
             input.pointSize = 16f;
+            input.lineType = TMP_InputField.LineType.SingleLine;
+            input.richText = false;
+            input.customCaretColor = true;
             input.caretColor = Color.white;
+            input.caretWidth = 2;
             input.selectionColor = new Color(0.18f, 0.55f, 0.88f, 0.55f);
             go.SetActive(true);
             return input;

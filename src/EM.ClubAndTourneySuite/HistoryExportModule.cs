@@ -6,7 +6,6 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using BepInEx;
-using EM.AiBridgeProbe;
 
 namespace EM.ClubAndTourneySuite
 {
@@ -398,7 +397,7 @@ namespace EM.ClubAndTourneySuite
 
                 exportedPath = outPath;
                 try { UnityEngine.GUIUtility.systemCopyBuffer = outPath; } catch { }
-                ProbeStore.RecordEvent("em2026_history_export", $"Tours={tourExported}, Matches={matchExported} (User={userMatchCount}), Players={playerExported}, Teams={teamExported}");
+                SafeSuiteBridge.RecordEvent("em2026_history_export", $"Tours={tourExported}, Matches={matchExported} (User={userMatchCount}), Players={playerExported}, Teams={teamExported}");
                 return $"已导出历史战绩（{tourExported} 项赛事 / {matchExported} 场比赛，含主队 {userMatchCount} 场，路径已复制）：{outPath}";
             }
             catch (Exception ex)

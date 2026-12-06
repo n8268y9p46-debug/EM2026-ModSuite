@@ -1,7 +1,10 @@
 using System;
 using System.IO;
 using Il2CppInterop.Runtime.Injection;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace EM.SimFixKit
 {
@@ -53,12 +56,12 @@ namespace EM.SimFixKit
             }
         }
 
-        private static void Capture(string slot)
+        private static void Capture(string slot, bool manual = false)
         {
             SaveWriter.WaitForPendingSave();
             string meta = Path.Combine(_saveRoot, slot, "SlotMeta.mpack");
             var stamp = File.GetLastWriteTimeUtc(meta);
-            if (_store.Capture(slot, SimFixKitPlugin.SnapshotKeepCount.Value))
+            if (_store.Capture(slot, SimFixKitPlugin.SnapshotKeepCount.Value, manual))
                 SimFixKitPlugin._log.LogInfo("[SimFixKit][Save] Complete snapshot saved for " + slot);
             _observedSlot = slot;
             _observedWrite = stamp;
@@ -66,7 +69,7 @@ namespace EM.SimFixKit
 
         internal static void Snapshot()
         {
-            try { Capture(SlotController.CurrentSlot); }
+            try { Capture(SlotController.CurrentSlot, manual: true); }
             catch (Exception ex) { SimFixKitPlugin._log.LogWarning("[SimFixKit][Save] " + ex.Message); }
         }
 
@@ -97,9 +100,27 @@ namespace EM.SimFixKit
     {
         public SnapshotKeyListener(IntPtr pointer) : base(pointer) { }
 
+        private static bool IsAnyInputFieldFocused()
+        {
+            try
+            {
+                var es = EventSystem.current;
+                if (es == null) return false;
+                var sel = es.currentSelectedGameObject;
+                if (sel == null) return false;
+                var tmp = sel.GetComponent<TMP_InputField>();
+                if (tmp != null && tmp.isFocused) return true;
+                var legacy = sel.GetComponent<InputField>();
+                if (legacy != null && legacy.isFocused) return true;
+            }
+            catch { }
+            return false;
+        }
+
         private void Update()
         {
             SaveSnapshotModule.Poll();
+            if (IsAnyInputFieldFocused()) return;
             if (Input.GetKeyDown(SimFixKitPlugin.KeySnapshot.Value)) SaveSnapshotModule.Snapshot();
             if (Input.GetKeyDown(SimFixKitPlugin.KeyRestore.Value)) SaveSnapshotModule.OnRestoreKey();
         }

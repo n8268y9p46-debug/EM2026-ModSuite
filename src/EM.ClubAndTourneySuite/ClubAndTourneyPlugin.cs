@@ -2,22 +2,145 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
-using EM.AiBridgeProbe;
 using EM.ZhAndVrsPatch;
 using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace EM.ClubAndTourneySuite
 {
+    internal static class SafeSuiteBridge
+    {
+        public const string BridgeGuid = "com.esportsmanager.modkit.aibridgeprobe";
+
+        public static bool IsBridgeLoaded()
+        {
+            try
+            {
+                var plugins = IL2CPPChainloader.Instance?.Plugins;
+                return plugins != null && plugins.ContainsKey(BridgeGuid);
+            }
+            catch { return false; }
+        }
+
+        public static void RecordEvent(string category, string summary, Dictionary<string, object> data = null)
+        {
+            if (!IsBridgeLoaded()) return;
+            try { RecordEventImpl(category, summary, data); } catch { }
+        }
+
+        public static void RegisterBridgeHooks(Action onReload, Func<object> onHealth)
+        {
+            if (!IsBridgeLoaded()) return;
+            try { RegisterHooksImpl(onReload, onHealth); } catch { }
+        }
+
+        public static void TriggerReloadAll()
+        {
+            if (IsBridgeLoaded())
+            {
+                try { RaiseReloadImpl(); return; } catch { }
+            }
+            ClubAndTourneyPlugin.ReloadAllLocalModules();
+            try { ZhAndVrsPlugin.ReloadNow(); } catch { }
+        }
+
+        public static int GetUntranslatedCount()
+        {
+            if (!IsBridgeLoaded()) return 0;
+            try { return GetUntranslatedCountImpl(); } catch { return 0; }
+        }
+
+        public static string ExportUntranslatedJson()
+        {
+            if (!IsBridgeLoaded()) return "未启用 EM.AiBridgeProbe 插件，无法导出探针缓存。";
+            return ExportUntranslatedImpl();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RecordEventImpl(string category, string summary, Dictionary<string, object> data) =>
+            EM.AiBridgeProbe.ProbeStore.RecordEvent(category, summary, data);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RegisterHooksImpl(Action onReload, Func<object> onHealth)
+        {
+            EM.AiBridgeProbe.BridgeBus.OnReloadLocalizationRequested += onReload;
+            EM.AiBridgeProbe.BridgeBus.OnExtraHealthRequested += onHealth;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RaiseReloadImpl() => EM.AiBridgeProbe.BridgeBus.RaiseReloadLocalization();
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int GetUntranslatedCountImpl() => EM.AiBridgeProbe.ProbeStore.GetUntranslated(10000).Count;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static string ExportUntranslatedImpl()
+        {
+            Directory.CreateDirectory(EM.AiBridgeProbe.ProbeStore.ProbeDir);
+            File.WriteAllText(Path.Combine(EM.AiBridgeProbe.ProbeStore.ProbeDir, "untranslated_ui.json"),
+                JsonSerializer.Serialize(EM.AiBridgeProbe.ProbeStore.GetUntranslated(2000), new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+                }), Encoding.UTF8);
+            return $"已导出未汉化 UI 文本清单至：{EM.AiBridgeProbe.ProbeStore.ProbeDir}";
+        }
+    }
+
+    internal static class Il2CppListUtil
+    {
+        public static List<T> ToManaged<T>(Il2CppSystem.Collections.Generic.List<T> list) where T : class
+        {
+            var res = new List<T>();
+            if (list == null) return res;
+            int n = list.Count;
+            for (int i = 0; i < n; i++) res.Add(list.get_Item(i));
+            return res;
+        }
+
+        public static List<T> ToManaged<T>(Il2CppSystem.Collections.Generic.IReadOnlyList<T> ro) where T : class
+        {
+            var res = new List<T>();
+            if (ro == null) return res;
+            var concrete = ro.TryCast<Il2CppSystem.Collections.Generic.List<T>>();
+            if (concrete != null) return ToManaged(concrete);
+            var col = ro.TryCast<Il2CppSystem.Collections.Generic.IReadOnlyCollection<T>>();
+            if (col != null)
+            {
+                int n = col.Count;
+                for (int i = 0; i < n; i++) res.Add(ro.get_Item(i));
+            }
+            return res;
+        }
+
+        public static List<T> ToManaged<T>(Il2CppSystem.Collections.Generic.IList<T> il) where T : class
+        {
+            var res = new List<T>();
+            if (il == null) return res;
+            var concrete = il.TryCast<Il2CppSystem.Collections.Generic.List<T>>();
+            if (concrete != null) return ToManaged(concrete);
+            var col = il.TryCast<Il2CppSystem.Collections.Generic.ICollection<T>>();
+            if (col != null)
+            {
+                int n = col.Count;
+                for (int i = 0; i < n; i++) res.Add(il.get_Item(i));
+            }
+            return res;
+        }
+    }
+
     public static class SuiteConfig
     {
         public static ConfigEntry<KeyCode> PanelHotkey;
@@ -245,7 +368,7 @@ namespace EM.ClubAndTourneySuite
                 string modeStr = retirePlayers ? "破产解散 + 全队选手退役" : "破产解散（选手已转为自由人）";
                 string msg = $"已执行【{team.Name}】{modeStr}（处理 {playersToHandle.Count} 名选手，已写入可完整回退的快照：阵容/职员/赞助/预算/赛事报名）。";
                 _log.LogInfo($"[BankruptTeam] {msg}");
-                ProbeStore.RecordEvent("bankrupt_team", msg, new Dictionary<string, object>
+                SafeSuiteBridge.RecordEvent("bankrupt_team", msg, new Dictionary<string, object>
                 {
                     ["teamId"] = team.Id,
                     ["teamName"] = team.Name,
@@ -325,7 +448,7 @@ namespace EM.ClubAndTourneySuite
             if (skippedOwned > 0) msg += $" 跳过玩家执教俱乐部 {skippedOwned} 支。";
             if (missing > 0) msg += $" 有 {missing} 条记录对应的队伍不在当前存档。";
             _log?.LogInfo($"[BankruptTeam] {msg}");
-            ProbeStore.RecordEvent("restore_all_teams", msg, new Dictionary<string, object>
+            SafeSuiteBridge.RecordEvent("restore_all_teams", msg, new Dictionary<string, object>
             {
                 ["teams"] = teamsRestored,
                 ["players"] = players,
@@ -2029,11 +2152,12 @@ namespace EM.ClubAndTourneySuite
             {
                 plan.SavedAtUtc = DateTime.UtcNow.ToString("O");
                 Directory.CreateDirectory(SuiteConfig.ModSuiteDir);
-                File.WriteAllText(NextPlanPath, JsonSerializer.Serialize(plan, new JsonSerializerOptions
+                string json = JsonSerializer.Serialize(plan, new JsonSerializerOptions
                 {
                     WriteIndented = true,
                     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                }), Encoding.UTF8);
+                });
+                WriteJsonAtomic(NextPlanPath, json);
                 _savedNextPlan = plan;
                 return $"已保存 {plan.TargetYear} 年预载名单（共 {plan.Slots.Count} 场，含加场 T3/T4），跨年刷新赛历时将自动加载！";
             }
@@ -2041,6 +2165,20 @@ namespace EM.ClubAndTourneySuite
             {
                 return $"保存预载名单失败：{ex.Message}";
             }
+        }
+
+        private static void WriteJsonAtomic(string path, string content)
+        {
+            string temp = path + ".tmp";
+            using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var sw = new StreamWriter(fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+            {
+                sw.Write(content);
+                sw.Flush();
+                fs.Flush(true);
+            }
+            if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
+            else File.Move(temp, path);
         }
 
         public static string ClearNextYearPlan()
@@ -2086,7 +2224,7 @@ namespace EM.ClubAndTourneySuite
 
                 string msg = $"已安全轮换 {curYear} 年赛历（更新 {baseList.Count} 场基准赛 + 追加 {injected} 场 T3/T4，总计 {baseList.Count + injected} 场）！";
                 _log?.LogInfo($"[DynamicTourney] {msg}");
-                ProbeStore.RecordEvent("dynamic_tourney_manual", msg);
+                SafeSuiteBridge.RecordEvent("dynamic_tourney_manual", msg);
                 return msg;
             }
             catch (Exception ex)
@@ -2132,7 +2270,7 @@ namespace EM.ClubAndTourneySuite
 
                 SaveHistory();
                 _log?.LogInfo($"[DynamicTourney] Season {year}: rotated {list.Count} base tournaments (preloaded={_consumedSavedPlanThisRoll}, pendingExtras={extras.Count}).");
-                ProbeStore.RecordEvent("dynamic_tourney", $"Season {year}: rotated {list.Count} base + {extras.Count} extra",
+                SafeSuiteBridge.RecordEvent("dynamic_tourney", $"Season {year}: rotated {list.Count} base + {extras.Count} extra",
                     new Dictionary<string, object> { ["year"] = year, ["base"] = list.Count, ["extra"] = extras.Count, ["preloaded"] = _consumedSavedPlanThisRoll });
             }
             catch (Exception ex)
@@ -2634,7 +2772,7 @@ namespace EM.ClubAndTourneySuite
             try
             {
                 Directory.CreateDirectory(SuiteConfig.ModSuiteDir);
-                File.WriteAllText(HistoryPath, JsonSerializer.Serialize(_history, new JsonSerializerOptions { WriteIndented = true }), Encoding.UTF8);
+                WriteJsonAtomic(HistoryPath, JsonSerializer.Serialize(_history, new JsonSerializerOptions { WriteIndented = true }));
             }
             catch { }
         }
@@ -2674,19 +2812,28 @@ namespace EM.ClubAndTourneySuite
 
         public static void ClearCache()
         {
-            foreach (var sp in _processedCache.Values)
-            {
-                if (sp == null) continue;
-                try
-                {
-                    var tex = sp.texture;
-                    UnityEngine.Object.Destroy(sp);
-                    if (tex != null) UnityEngine.Object.Destroy(tex);
-                }
-                catch { }
-            }
+            // Never Destroy() textures/sprites that may still be bound to active UI Image components!
             _processedCache.Clear();
             _skippedCache.Clear();
+        }
+
+        private static bool IsExcludedAutoAlphaType(ImageLoaderType t)
+        {
+            if (t == ImageLoaderType.FLAG) return true;
+            string n = t.ToString();
+            return n.IndexOf("Flag", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("Map", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("News", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("Lawsuit", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("KeyEvent", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool IsPortraitAutoAlphaType(ImageLoaderType t)
+        {
+            string n = t.ToString();
+            return n.IndexOf("Player", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("Staff", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   n.IndexOf("Manager", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static void OnSetSpritePrefix(ImageLoader __instance, ref Sprite sprite)
@@ -2694,11 +2841,11 @@ namespace EM.ClubAndTourneySuite
             if (!SuiteConfig.EnableAutoAlpha.Value || sprite == null || __instance == null) return;
             try
             {
-                // Skip portrait photos unless user explicitly enabled portraits
-                var loaderType = __instance._type.ToString();
-                bool isPortrait = loaderType.IndexOf("Player", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                  loaderType.IndexOf("Staff", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                  loaderType.IndexOf("Manager", StringComparison.OrdinalIgnoreCase) >= 0;
+                // Check BOTH _type and _lastType so pooled ImageLoader instances reused for flags/maps/portraits are never mis-keyed!
+                if (IsExcludedAutoAlphaType(__instance._type) || IsExcludedAutoAlphaType(__instance._lastType))
+                    return;
+
+                bool isPortrait = IsPortraitAutoAlphaType(__instance._type) || IsPortraitAutoAlphaType(__instance._lastType);
                 if (isPortrait && !SuiteConfig.AutoAlphaIncludePortraits.Value) return;
 
                 var tex = sprite.texture;
@@ -2719,6 +2866,9 @@ namespace EM.ClubAndTourneySuite
                 if (converted != null)
                 {
                     _processedCache[texId] = converted;
+                    // Also mark the newly generated texture ID in _skippedCache so ApplySprite does NOT run a second ReadPixels pass!
+                    if (converted.texture != null)
+                        _skippedCache.Add(converted.texture.GetInstanceID());
                     sprite = converted;
                     ProcessedCount++;
                 }
@@ -2923,6 +3073,23 @@ namespace EM.ClubAndTourneySuite
         private float _gpRetryTimer;
         private float _overlayTickTimer;
 
+        private static bool IsAnyInputFieldFocused()
+        {
+            try
+            {
+                var es = EventSystem.current;
+                if (es == null) return false;
+                var sel = es.currentSelectedGameObject;
+                if (sel == null) return false;
+                var tmp = sel.GetComponent<TMP_InputField>();
+                if (tmp != null && tmp.isFocused) return true;
+                var legacy = sel.GetComponent<InputField>();
+                if (legacy != null && legacy.isFocused) return true;
+            }
+            catch { }
+            return false;
+        }
+
         private void Update()
         {
             try
@@ -2941,10 +3108,11 @@ namespace EM.ClubAndTourneySuite
                     }
                 }
 
-                if (Input.GetKeyDown(SuiteConfig.PanelHotkey.Value))
+                if (!IsAnyInputFieldFocused() && GodPanelBridgeModule.CheckKeyDownBypassingGodPanel(SuiteConfig.PanelHotkey.Value))
                 {
                     _ui.ToggleMainPanel();
                 }
+                _ui.TickReturnPillInputBypass();
 
                 _overlayTickTimer += Time.unscaledDeltaTime;
                 if (_overlayTickTimer >= 0.25f)
@@ -2952,6 +3120,7 @@ namespace EM.ClubAndTourneySuite
                     _overlayTickTimer = 0f;
                     _ui.TickOverlays();
                     CustomPlayersAndBioSyncModule.TickLiveSync();
+                    RegionalFlagOverrideModule.Tick(0.25f);
                 }
             }
             catch { }
@@ -2960,8 +3129,8 @@ namespace EM.ClubAndTourneySuite
 
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     [BepInDependency(EM.Framework.FrameworkInfo.Guid)]
-    [BepInDependency(AiBridgeProbePlugin.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
-    [BepInDependency(ZhAndVrsPlugin.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(SafeSuiteBridge.BridgeGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(ZhAndVrsPlugin.PluginGuid)]
     [BepInDependency("ua.esm26.godpanel", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class ClubAndTourneyPlugin : BasePlugin
     {
@@ -2970,6 +3139,17 @@ namespace EM.ClubAndTourneySuite
         public const string PluginVersion = "1.0.0";
 
         private Harmony _harmony;
+
+        internal static void ReloadAllLocalModules()
+        {
+            GodPanelBridgeModule.ReloadDictionary();
+            TrophyCustomizationModule.Reload();
+            DynamicTournamentModule.ReloadConfigs();
+            SponsorRealismModule.ReloadConfigs();
+            SponsorRealismModule.ApplyToLiveDatabase();
+            CustomPlayersAndBioSyncModule.EnsureCustomPlayersInjected();
+            RegionalFlagOverrideModule.Reload();
+        }
 
         public override void Load()
         {
@@ -3009,36 +3189,29 @@ namespace EM.ClubAndTourneySuite
             AutoAlphaModule.Initialize(_harmony, Log);
             SponsorRealismModule.Initialize(_harmony, Log);
             CustomPlayersAndBioSyncModule.Initialize(_harmony, Log);
+            RegionalFlagOverrideModule.Initialize(_harmony, Log);
             GodPanelBridgeModule.Initialize(_harmony, Log);
             LoadingCreditsModule.Initialize(_harmony, Log);
 
             ClassInjector.RegisterTypeInIl2Cpp<SuiteUiBehaviour>();
             AddComponent<SuiteUiBehaviour>();
 
-            BridgeBus.OnReloadLocalizationRequested += () =>
-            {
-                GodPanelBridgeModule.ReloadDictionary();
-                TrophyCustomizationModule.Reload();
-                DynamicTournamentModule.ReloadConfigs();
-                SponsorRealismModule.ReloadConfigs();
-                SponsorRealismModule.ApplyToLiveDatabase();
-                CustomPlayersAndBioSyncModule.EnsureCustomPlayersInjected();
-            };
-
-            BridgeBus.OnExtraHealthRequested += () => new
-            {
-                module = PluginName,
-                dynamicTournaments = SuiteConfig.EnableDynamicTournaments.Value,
-                t1Rotation = SuiteConfig.EnableT1Rotation.Value,
-                trophyCustom = SuiteConfig.EnableTrophyCustomization.Value,
-                sponsorRealism = SuiteConfig.EnableSponsorRealism.Value,
-                sponsorsRenamed = SponsorRealismModule.LastRenamedCount,
-                sponsorsInjected = SponsorRealismModule.LastInjectedCount,
-                godPanelIntegrated = GodPanelBridgeModule.IsGodPanelPresent,
-                autoAlpha = SuiteConfig.EnableAutoAlpha.Value,
-                alphaProcessed = AutoAlphaModule.ProcessedCount,
-                lastRolledSeason = DynamicTournamentModule.LastRolledYear
-            };
+            SafeSuiteBridge.RegisterBridgeHooks(
+                ReloadAllLocalModules,
+                () => new
+                {
+                    module = PluginName,
+                    dynamicTournaments = SuiteConfig.EnableDynamicTournaments.Value,
+                    t1Rotation = SuiteConfig.EnableT1Rotation.Value,
+                    trophyCustom = SuiteConfig.EnableTrophyCustomization.Value,
+                    sponsorRealism = SuiteConfig.EnableSponsorRealism.Value,
+                    sponsorsRenamed = SponsorRealismModule.LastRenamedCount,
+                    sponsorsInjected = SponsorRealismModule.LastInjectedCount,
+                    godPanelIntegrated = GodPanelBridgeModule.IsGodPanelPresent,
+                    autoAlpha = SuiteConfig.EnableAutoAlpha.Value,
+                    alphaProcessed = AutoAlphaModule.ProcessedCount,
+                    lastRolledSeason = DynamicTournamentModule.LastRolledYear
+                });
 
             Log.LogInfo($"[{PluginName}] Ready. Press {SuiteConfig.PanelHotkey.Value} in-game to open the control panel.");
         }
