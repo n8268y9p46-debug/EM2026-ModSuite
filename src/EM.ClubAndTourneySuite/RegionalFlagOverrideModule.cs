@@ -351,20 +351,64 @@ namespace EM.ClubAndTourneySuite
                     if (id != _patchedCountriesDbInstanceId)
                     {
                         int updated = 0;
+                        int added = 0;
+                        bool hasHk = false, hasMo = false, hasTw = false;
                         for (int i = 0; i < db.Countries.Count; i++)
                         {
                             var cd = db.Countries.get_Item(i);
                             if (cd == null || string.IsNullOrEmpty(cd.Name)) continue;
-                            if (TryResolveCountryFlagKey(cd.Name, out string canonical) &&
-                                TryGetFlagSprite(canonical, out var sp, cd.Name))
+                            if (TryResolveCountryFlagKey(cd.Name, out string canonical))
                             {
-                                cd.Flag = sp;
-                                updated++;
+                                if (canonical == KeyHongKong) hasHk = true;
+                                else if (canonical == KeyMacau) hasMo = true;
+                                else if (canonical == KeyTaiwan) hasTw = true;
+
+                                if (TryGetFlagSprite(canonical, out var sp, cd.Name))
+                                {
+                                    cd.Flag = sp;
+                                    updated++;
+                                }
                             }
                         }
+
+                        // Remove HK/Macau/Taiwan from _blacklist if vanilla hid them from CountrySelector.
+                        try
+                        {
+                            var bl = db._blacklist;
+                            if (bl != null && bl.Count > 0)
+                            {
+                                for (int i = bl.Count - 1; i >= 0; i--)
+                                {
+                                    string bn = bl.get_Item(i);
+                                    if (TryResolveCountryFlagKey(bn, out _))
+                                        bl.RemoveAt(i);
+                                }
+                            }
+                        }
+                        catch { }
+
+                        // Inject missing Macau / Taiwan (or Hong Kong) entries so Scouting/Org CountrySelector lists all three.
+                        var missing = new (bool present, string name, string canonical)[]
+                        {
+                            (hasHk, KeyHongKong, KeyHongKong),
+                            (hasMo, KeyMacau, KeyMacau),
+                            (hasTw, KeyTaiwan, KeyTaiwan)
+                        };
+                        for (int i = 0; i < missing.Length; i++)
+                        {
+                            var (present, name, canonical) = missing[i];
+                            if (present) continue;
+                            if (TryGetFlagSprite(canonical, out var sp, name))
+                            {
+                                var entry = new CountryData { Name = name, Flag = sp };
+                                db.Countries.Add(entry);
+                                added++;
+                            }
+                        }
+
                         _patchedCountriesDbInstanceId = id;
                         anyPatched = true;
-                        _log?.LogInfo($"[RegionalFlags] Patched CountriesDatabase ({updated} entries updated).");
+                        _log?.LogInfo($"[RegionalFlags] Patched CountriesDatabase (updated={updated}, added={added}, total={db.Countries.Count}).");
                     }
                 }
             }

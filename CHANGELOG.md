@@ -295,3 +295,12 @@
     - **BO3 / BO5 丢图/打满（`2:1` / `3:1` / `3:2`）**：综合系列赛胜负、决胜图分差/加时权重、单图惨败反弹与总回合净胜差给出客观局势定性。
   - **全链路接入**：将单图小分与局势定性注入 `BuildLiveClubContextSnapshot`（最近正赛 + 近 6 场正赛记录 + 历史交手）、`PressConferenceModule.DescribeTargetMatch`（发布会顶部实况栏 + AI 记者/媒体裁决场景）、`MatchPressContext`（修复本地题库 `IsSweep` / `IsSweptLoss` / `IsCloseWin` 与提问措辞），并在全局与发布会系统提示词补充大小比分与赛制权重铁律。
 - **构建状态**：`EM.MatchCenterAndLife` `Release` 编译 `0` 警告 `0` 错误（SHA-256：`396832E884EE5234C65E1350C766530CB13E2AD3A9A062292D32D663223D6706`），已同步更新 `Release` 发布包（检测到游戏运行中，待关闭游戏后同步至游戏目录）。
+
+
+## 2026-12-06（补全 `CountriesDatabase` 中缺失的澳门/台湾国籍条目与中文词条）
+
+- **`EM.ClubAndTourneySuite`（[RegionalFlagOverrideModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/RegionalFlagOverrideModule.cs)）**：
+  - 修复此前 `EnsureVanillaDatabasesPatched()` 只覆盖 `CountriesDatabase.Instance.Countries` 中已存在的条目（原版仅内置了 `Hong Kong`，导致侦察筛选国籍下拉框只有香港而没有澳门和台湾）：现自动从 `db._blacklist` 移除港澳台（若被原版隐藏），并为缺失的 `Macau` / `Taiwan`（及 `Hong Kong`）补充创建带对应区旗/奥委会会旗的 `CountryData` 写入 `CountriesDatabase.Instance.Countries`。
+- **`EM.ZhAndVrsPatch`（[ZhAndVrsPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ZhAndVrsPatch/ZhAndVrsPlugin.cs)）**：
+  - 在中文语言包 `Countries` StringTable 注入阶段，若缺失则自动补充 `Hong Kong -> 香港`、`Macau / Macao -> 澳门`、`Taiwan -> 台湾`、`Chinese Taipei -> 中华台北`，确保侦察国籍下拉框显示规范中文而非英文键名。
+- **构建状态**：`EM.ClubAndTourneySuite.dll`（`7C346DE55F154758...`）与 `EM.ZhAndVrsPatch.dll`（`B4352F56DD343297...`）均已 `Release` 编译 `0` 警告 `0` 错误并同步至 `Release`（检测到游戏运行中，待关闭游戏后同步至游戏目录）。

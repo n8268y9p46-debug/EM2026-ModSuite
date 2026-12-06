@@ -752,6 +752,32 @@ namespace EM.ZhAndVrsPatch
                             entry.Value = next;
                         }
                     }
+
+                    if (isZh && PatchConfig.EnableFullZh.Value &&
+                        string.Equals(tName, "Countries", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var extraCountries = new (string key, string zh)[]
+                        {
+                            ("Hong Kong", "香港"),
+                            ("Macau", "澳门"),
+                            ("Macao", "澳门"),
+                            ("Taiwan", "台湾"),
+                            ("Chinese Taipei", "中华台北")
+                        };
+                        for (int k = 0; k < extraCountries.Length; k++)
+                        {
+                            var (ck, cz) = extraCountries[k];
+                            try
+                            {
+                                if (tbl.GetEntry(ck) == null)
+                                {
+                                    tbl.AddEntry(ck, cz);
+                                    zhOverridden++;
+                                }
+                            }
+                            catch { }
+                        }
+                    }
                 }
 
                 // Also patch active EmailsDatabase & any already-rendered TMP_Text immediately
