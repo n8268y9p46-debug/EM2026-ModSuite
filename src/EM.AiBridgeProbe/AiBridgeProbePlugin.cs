@@ -181,8 +181,10 @@ namespace EM.AiBridgeProbe
         private static readonly ConcurrentQueue<Action> _queue = new();
         private float _scanTimer;
         private string _lastScene = "";
-        public static bool EnableAutoUiScan = true;
-        public static float AutoUiScanIntervalSeconds = 8f;
+        // Disabled by default during normal gameplay to avoid periodic Resources.FindObjectsOfTypeAll<TMP_Text>() stalls.
+        // Still available on demand via the HTTP debug bridge.
+        public static bool EnableAutoUiScan = false;
+        public static float AutoUiScanIntervalSeconds = 15f;
 
         public static Task<T> RunOnMainThread<T>(Func<T> func, int timeoutMs = 8000)
         {

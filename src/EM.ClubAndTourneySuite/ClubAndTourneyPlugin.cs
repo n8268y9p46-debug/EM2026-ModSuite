@@ -3071,6 +3071,7 @@ namespace EM.ClubAndTourneySuite
 
         private SuiteUguiPanel _ui;
         private float _gpRetryTimer;
+        private int _gpRetryCount;
         private float _overlayTickTimer;
 
         private static bool IsAnyInputFieldFocused()
@@ -3097,13 +3098,14 @@ namespace EM.ClubAndTourneySuite
                 LoadingCreditsModule.Tick(Time.unscaledDeltaTime);
                 if (_ui == null) _ui = new SuiteUguiPanel();
 
-                // Auto-retry GodPanel connection for a few seconds after startup in case load order differs
-                if (!GodPanelBridgeModule.IsGodPanelPresent)
+                // Auto-retry GodPanel connection at most 5 times after startup (avoid infinite polling when not installed)
+                if (!GodPanelBridgeModule.IsGodPanelPresent && _gpRetryCount < 5)
                 {
                     _gpRetryTimer += Time.unscaledDeltaTime;
                     if (_gpRetryTimer >= 1.5f)
                     {
                         _gpRetryTimer = 0f;
+                        _gpRetryCount++;
                         GodPanelBridgeModule.TryConnect(quietIfMissing: true);
                     }
                 }
@@ -3115,12 +3117,13 @@ namespace EM.ClubAndTourneySuite
                 _ui.TickReturnPillInputBypass();
 
                 _overlayTickTimer += Time.unscaledDeltaTime;
-                if (_overlayTickTimer >= 0.25f)
+                if (_overlayTickTimer >= 0.6f)
                 {
+                    float dt = _overlayTickTimer;
                     _overlayTickTimer = 0f;
                     _ui.TickOverlays();
                     CustomPlayersAndBioSyncModule.TickLiveSync();
-                    RegionalFlagOverrideModule.Tick(0.25f);
+                    RegionalFlagOverrideModule.Tick(dt);
                 }
             }
             catch { }

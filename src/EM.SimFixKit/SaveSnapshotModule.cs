@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Il2CppInterop.Runtime.Injection;
 using TMPro;
 using UnityEngine;
@@ -15,8 +17,10 @@ namespace EM.SimFixKit
         private static string _armedCareer;
         private static float _armTime;
         private static float _nextPoll;
+        private static float _nextAutoCapture;
         private static string _observedSlot;
         private static DateTime _observedWrite;
+        private static int _captureInFlight;
 
         public static void Install(SimFixKitPlugin plugin)
         {
@@ -38,16 +42,21 @@ namespace EM.SimFixKit
         internal static void Poll()
         {
             if (!SimFixKitPlugin.AutoSnapshotPerDay.Value || Time.realtimeSinceStartup < _nextPoll) return;
-            _nextPoll = Time.realtimeSinceStartup + 1f;
+            _nextPoll = Time.realtimeSinceStartup + 2.5f;
+            if (Volatile.Read(ref _captureInFlight) != 0) return;
+            if (Time.realtimeSinceStartup < _nextAutoCapture) return;
             try
             {
                 string slot = SlotController.CurrentSlot;
                 if (string.IsNullOrEmpty(slot) || slot != Path.GetFileName(slot)) return;
-                string meta = Path.Combine(_saveRoot, slot, "SlotMeta.mpack");
+                string slotDir = Path.Combine(_saveRoot, slot);
+                // Do NOT block main thread on SaveWriter.WaitForPendingSave(); if vanilla is mid-write, retry next poll.
+                if (File.Exists(Path.Combine(slotDir, "SaveRecoveryMarker"))) return;
+                string meta = Path.Combine(slotDir, "SlotMeta.mpack");
                 if (!File.Exists(meta)) return;
                 var stamp = File.GetLastWriteTimeUtc(meta);
                 if (_observedSlot == slot && stamp == _observedWrite) return;
-                Capture(slot);
+                CaptureAsync(slot, stamp, manual: false);
             }
             catch (Exception ex)
             {
@@ -56,20 +65,59 @@ namespace EM.SimFixKit
             }
         }
 
-        private static void Capture(string slot, bool manual = false)
+        private static void CaptureAsync(string slot, DateTime stamp, bool manual)
         {
-            SaveWriter.WaitForPendingSave();
-            string meta = Path.Combine(_saveRoot, slot, "SlotMeta.mpack");
-            var stamp = File.GetLastWriteTimeUtc(meta);
-            if (_store.Capture(slot, SimFixKitPlugin.SnapshotKeepCount.Value, manual))
-                SimFixKitPlugin._log.LogInfo("[SimFixKit][Save] Complete snapshot saved for " + slot);
+            if (Interlocked.CompareExchange(ref _captureInFlight, 1, 0) != 0)
+            {
+                if (manual) SimFixKitPlugin._log.LogInfo("[SimFixKit][Save] 后台快照正在进行中，请稍候。");
+                return;
+            }
+
+            string career;
+            int keep = SimFixKitPlugin.SnapshotKeepCount.Value;
+            try
+            {
+                career = Career(slot);
+            }
+            catch (Exception ex)
+            {
+                Interlocked.Exchange(ref _captureInFlight, 0);
+                SimFixKitPlugin._log.LogWarning("[SimFixKit][Save] " + ex.Message);
+                return;
+            }
+
             _observedSlot = slot;
             _observedWrite = stamp;
+            if (!manual) _nextAutoCapture = Time.realtimeSinceStartup + 25f;
+
+            Task.Run(() =>
+            {
+                try
+                {
+                    if (_store.Capture(slot, keep, manual, career))
+                        SimFixKitPlugin._log.LogInfo("[SimFixKit][Save] Complete snapshot saved (async) for " + slot);
+                }
+                catch (Exception ex)
+                {
+                    SimFixKitPlugin._log.LogWarning("[SimFixKit][Save] " + ex.Message);
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _captureInFlight, 0);
+                }
+            });
         }
 
         internal static void Snapshot()
         {
-            try { Capture(SlotController.CurrentSlot, manual: true); }
+            try
+            {
+                string slot = SlotController.CurrentSlot;
+                if (string.IsNullOrEmpty(slot) || slot != Path.GetFileName(slot)) return;
+                string meta = Path.Combine(_saveRoot, slot, "SlotMeta.mpack");
+                var stamp = File.Exists(meta) ? File.GetLastWriteTimeUtc(meta) : DateTime.MinValue;
+                CaptureAsync(slot, stamp, manual: true);
+            }
             catch (Exception ex) { SimFixKitPlugin._log.LogWarning("[SimFixKit][Save] " + ex.Message); }
         }
 

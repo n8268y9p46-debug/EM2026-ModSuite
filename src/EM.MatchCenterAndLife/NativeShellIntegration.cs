@@ -114,7 +114,7 @@ namespace EM.MatchCenterAndLife
             _popupInterviewCheckTimer -= Time.unscaledDeltaTime;
             if (_popupInterviewCheckTimer <= 0f)
             {
-                _popupInterviewCheckTimer = 0.20f;
+                _popupInterviewCheckTimer = 0.65f;
                 EnsureMatchPopupInterviewButtons();
                 if (!IsAnyCustomScreenOpen)
                 {

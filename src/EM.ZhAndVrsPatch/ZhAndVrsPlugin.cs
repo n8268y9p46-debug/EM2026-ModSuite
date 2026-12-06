@@ -637,16 +637,22 @@ namespace EM.ZhAndVrsPatch
 
         private static void OnTmpSetTextPrefix(TMP_Text __instance, ref string value)
         {
-            if (string.IsNullOrEmpty(value)) return;
-            // Ultra-fast rejection path for 99.99% of strings
-            if (value.IndexOf("ERS", StringComparison.Ordinal) < 0 &&
-                value.IndexOf("Regional Standings", StringComparison.OrdinalIgnoreCase) < 0 &&
-                value.IndexOf("Esports Rating", StringComparison.OrdinalIgnoreCase) < 0 &&
-                value.IndexOf("Esports Ranking", StringComparison.OrdinalIgnoreCase) < 0 &&
-                value.IndexOf("地区排名", StringComparison.Ordinal) < 0 &&
-                value.IndexOf("电竞评分", StringComparison.Ordinal) < 0 &&
-                value.IndexOf("电子竞技评分", StringComparison.Ordinal) < 0)
-                return;
+            if (string.IsNullOrEmpty(value) || value.Length < 3) return;
+            // Ultra-fast rejection path for 99.99% of strings (avoid OrdinalIgnoreCase on short labels)
+            bool hit = value.IndexOf("ERS", StringComparison.Ordinal) >= 0;
+            if (!hit && (value.IndexOf('地') >= 0 || value.IndexOf('电') >= 0))
+            {
+                hit = value.IndexOf("地区排名", StringComparison.Ordinal) >= 0 ||
+                      value.IndexOf("电竞评分", StringComparison.Ordinal) >= 0 ||
+                      value.IndexOf("电子竞技评分", StringComparison.Ordinal) >= 0;
+            }
+            if (!hit && value.Length >= 14)
+            {
+                hit = value.IndexOf("Regional Standings", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      value.IndexOf("Esports Rating", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                      value.IndexOf("Esports Ranking", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            if (!hit) return;
             if (IsInsideInputField(__instance)) return;
             value = TextTransformer.ApplyVrsRealism(value);
         }
@@ -1191,13 +1197,13 @@ namespace EM.ZhAndVrsPatch
         private void Update()
         {
             _tacticsRefreshTimer += Time.unscaledDeltaTime;
-            if (_tacticsRefreshTimer >= 0.25f)
+            if (_tacticsRefreshTimer >= 0.5f)
             {
                 _tacticsRefreshTimer = 0f;
                 LocalizationAndVrsHooks.RefreshRoundTacticDescription();
             }
             _initRetryTimer += Time.unscaledDeltaTime;
-            if (_initRetryTimer >= 1.2f)
+            if (_initRetryTimer >= 1.5f)
             {
                 _initRetryTimer = 0f;
                 try
@@ -1214,11 +1220,8 @@ namespace EM.ZhAndVrsPatch
                         _initAttempts++;
                         LocalizationAndVrsHooks.TryInjectStringTables(force: true);
                     }
-                    else
-                    {
-                        // Light pass to catch any dynamically spawned scene labels like "ERS 全球排名"
-                        LocalizationAndVrsHooks.RefreshAllActiveTmpTexts();
-                    }
+                    // Dynamic labels are already covered in real time by TMP_Text.set_text hook;
+                    // no periodic full-scene FindObjectsOfType<TMP_Text>(true) scan needed.
                 }
                 catch { }
             }

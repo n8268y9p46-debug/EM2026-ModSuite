@@ -215,23 +215,27 @@ namespace EM.MatchCenterAndLife
                 _nativeCheckTimer -= Time.unscaledDeltaTime;
                 if (_nativeCheckTimer <= 0f)
                 {
-                    _nativeCheckTimer = 0.6f;
+                    _nativeCheckTimer = 1.2f;
                     bool inCareer = NativeShellIntegration.IsInCareerScene();
-                    bool inSimScene = LiveMatchDanmakuOverlay.IsInLiveSimulationScene ||
-                                      UnityEngine.Object.FindObjectOfType<SimulationMod>() != null;
                     if (inCareer)
                     {
                         _wasInCareerOrSim = true;
                         LifeStateStore.EnsureLoadedForCurrentCareer();
                         NativeShellIntegration.EnsureInitialized();
                     }
-                    else if (!inSimScene && _wasInCareerOrSim && GlobalValues.DataTeam == null)
+                    else if (_wasInCareerOrSim && GlobalValues.DataTeam == null)
                     {
-                        _wasInCareerOrSim = false;
-                        LiveMatchDanmakuOverlay.Teardown();
-                        LadderPugMatchModule.AbandonSessionOnMainMenu();
-                        LifeStateStore.ResetLoadedContext();
-                        MatchCenterPlugin.ResetAllCareerSessions();
+                        // Only scan for SimulationMod when leaving career with no active team (never while in career!)
+                        bool inSimScene = LiveMatchDanmakuOverlay.IsInLiveSimulationScene ||
+                                          UnityEngine.Object.FindObjectOfType<SimulationMod>() != null;
+                        if (!inSimScene)
+                        {
+                            _wasInCareerOrSim = false;
+                            LiveMatchDanmakuOverlay.Teardown();
+                            LadderPugMatchModule.AbandonSessionOnMainMenu();
+                            LifeStateStore.ResetLoadedContext();
+                            MatchCenterPlugin.ResetAllCareerSessions();
+                        }
                     }
                 }
 

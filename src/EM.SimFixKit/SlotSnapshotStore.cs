@@ -126,7 +126,7 @@ namespace EM.SimFixKit
         private static IEnumerable<string> Ordered(string dir) =>
             Directory.GetDirectories(dir, "snapshot_*").OrderByDescending(x => x, StringComparer.Ordinal);
 
-        public bool Capture(string slot, int keep, bool manual = false)
+        public bool Capture(string slot, int keep, bool manual = false, string preResolvedCareer = null)
         {
             lock (gate)
             {
@@ -134,7 +134,7 @@ namespace EM.SimFixKit
                 string dir = SlotPath(snapshots, slot);
                 Directory.CreateDirectory(dir);
                 EnsureNoRecoveryMarker(live);
-                string career = readCareer(slot);
+                string career = !string.IsNullOrEmpty(preResolvedCareer) ? preResolvedCareer : readCareer(slot);
 
                 // Hash live state first for deduplication before copying files.
                 var liveBefore = Inventory(live, slot, true);
@@ -163,7 +163,8 @@ namespace EM.SimFixKit
                 {
                     var files = Inventory(live, slot, true, payload);
                     EnsureNoRecoveryMarker(live);
-                    if (!Equal(files, liveBefore) || readCareer(slot) != career)
+                    bool careerMatches = !string.IsNullOrEmpty(preResolvedCareer) || readCareer(slot) == career;
+                    if (!Equal(files, liveBefore) || !careerMatches)
                         throw new IOException("Slot changed while snapshotting.");
                     var manifest = new Manifest { Slot = slot, Career = career, Files = files };
                     File.WriteAllText(Path.Combine(temp, "manifest.json"), JsonSerializer.Serialize(manifest));

@@ -213,3 +213,12 @@
 
 - 修复 [SocialMediaAndNewsModule.cs](src/EM.MatchCenterAndLife/SocialMediaAndNewsModule.cs) 与 [SellOnHooks.cs](src/EM.SellOnClauses/SellOnHooks.cs) 在创建游戏内邮件时误设 `email.IsActive = true` 导致右上角出现「前往邮件回复邮件」气泡并打断模拟日程推进的问题：
   - 统一改为 `DataEmailBuilder.WithActiveState(email, false)` 并在 `email.Initialize()` 后再次保持 `email.IsActive = false`，使其与原版 `CS2 News` / `DRAFT5.gg` 新闻邮件同级（仅收件箱未读展示，绝不强制要求查阅、不阻塞「继续」按钮推进日程）。
+
+## 2026-12-06（全套件主线程减负与卡顿治理）
+
+- **`EM.ZhAndVrsPatch`（[ZhAndVrsPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ZhAndVrsPatch/ZhAndVrsPlugin.cs)）**：移除每 `1.2s` 执行一次的全场景 `FindObjectsOfType<TMP_Text>(true)` 定时扫描（动态文本已由 `TMP_Text.set_text` 实时覆盖），并为 `OnTmpSetTextPrefix` 增加长度与关键字前置短路，显著降低每次切页时的文本赋值开销；战术描述轮询由 `0.25s` 放宽至 `0.5s`。
+- **`EM.SimFixKit`（[SaveSnapshotModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SimFixKit/SaveSnapshotModule.cs)、[SlotSnapshotStore.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.SimFixKit/SlotSnapshotStore.cs)）**：将 34–58 MB 存档快照拷贝与 SHA-256 校验彻底移出 Unity 主线程改为 `Task.Run` 后台异步执行（主线程预先读取 `Career` 标识保证 IL2CPP 线程安全），移除主线程 `SaveWriter.WaitForPendingSave()` 硬阻塞，并新增 `25s` 自动防抖与 `SaveRecoveryMarker` 写入态跳过，消除连拍 3 次导致的明显卡死。
+- **`EM.AiBridgeProbe`（[AiBridgeProbePlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.AiBridgeProbe/AiBridgeProbePlugin.cs)）**：将开发期调试探针 `EnableAutoUiScan` 默认值改为 `false`，消除每 `8s` 执行一次的 `Resources.FindObjectsOfTypeAll<TMP_Text>()` 全内存扫描（仍可通过 HTTP 调试接口按需触发）。
+- **`EM.MatchCenterAndLife`（[MatchCenterPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/MatchCenterPlugin.cs)、[NativeShellIntegration.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/NativeShellIntegration.cs)）**：消除生涯界面中每 `0.6s` 无条件触发的全场景 `FindObjectOfType<SimulationMod>()` 扫描（仅在离开生涯且无活跃战队时才检测），并将场景检测放宽至 `1.2s`、按钮状态检测由 `0.20s` 放宽至 `0.65s`。
+- **`EM.ClubAndTourneySuite`（[ClubAndTourneyPlugin.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)）**：将未安装 GodPanel 时的反射连接重试限制为最多 5 次（不再永久轮询），并将低频覆盖层 Tick 由 `0.25s` 放宽至 `0.60s`。
+- **构建与同步**：全部 7 个插件 `Release` 编译 `0` 警告 `0` 错误，已同步至游戏目录与 `Release` 发布目录（备份 `20261206_192056`）。
