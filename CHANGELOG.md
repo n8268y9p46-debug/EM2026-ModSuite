@@ -284,3 +284,14 @@
   - **补全真实身体与心理状态上下文**：`FormatPlayerFactLine` 接入原版 `DataUser.PhysicalStatus`（`Injured` 受伤休养 / `Sick` 生病休养 / `Vacation` 休假 / `OnEvent` 外部活动，含预计剩余恢复天数与医生治疗状态）与 `DataUser.MentalStatus`（10 档心理状态中文映射）；当球员因伤病/休假/外部活动而处于替补席时，明确标为 `暂列替补席(因受伤休养无法出战)` 等原因，杜绝 AI 球员无视自身伤病抱怨“被无故雪藏”或要求带伤强行出战。
   - **去机器人化自然语言改造**：将 `FormatPlayerFactLine` 中的抽象游戏数值（`评分 16.5 / Form 97 / PR / 士气 / 体能`）与 `BuildOpponentBrief` 中的对手评分括号替换为人类自然定性档位（如 `一线明星核心级 / 近期手感火热 / 士气高涨 / 体能充沛`），仅保留真实世界会谈及的数字（年龄、薪资、身价、合同到期、比分、VRS 排名、休养天数），并在闭门会议、新闻发布会与全局 AI 生态提示词中同步加入“严禁口播游戏内部量化数值”与“伤病休养事实铁律”。
 - **构建与三方同步**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏插件目录及 `Release` 发布包，三方 SHA-256 一致（`13B38F3D4A288179670331D50FBE55A24A6E3F06F6758F6174831933BAA6074E`）。
+
+
+## 2026-12-06（AI 上下文与发布会全面接入单图小分与 BO1/BO3/BO5 局势权重评估）
+
+- **`EM.MatchCenterAndLife`（[AiEcosystemEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)、[PressConferenceModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/PressConferenceModule.cs)）**：
+  - **新增 `MatchRoundAnalysis` / `AnalyzeMatchRounds`（读取 `MapStats` / `MapStatsStorage` 单图小分）**：
+    - **BO1（100% 权重看单图小分）**：严格区分 `13:0`（剃光头零封血洗）、`13:1–13:4`（单边碾压大胜）、`13:5–13:8`（稳健掌控）、`13:9–13:11`（胶着苦战险胜）与加时（`16:12/16:14+`，加时鏖战），彻底修复此前 BO1 `1:0` 无论小分多少都被误判为“零封横扫”的问题。
+    - **BO3 / BO5 零封大比分（`2:0` / `3:0`）**：兼顾大比分与各图分差（如两图皆为 `13:11`/加时则定性为“大比分虽为 2:0，但图图鏖战极度胶着，绝非轻松碾压”；含 `13:0` 配胶着图则点出“冷热不均”；均分差 `>= 7` 回合才定性为全程碾压横扫）。
+    - **BO3 / BO5 丢图/打满（`2:1` / `3:1` / `3:2`）**：综合系列赛胜负、决胜图分差/加时权重、单图惨败反弹与总回合净胜差给出客观局势定性。
+  - **全链路接入**：将单图小分与局势定性注入 `BuildLiveClubContextSnapshot`（最近正赛 + 近 6 场正赛记录 + 历史交手）、`PressConferenceModule.DescribeTargetMatch`（发布会顶部实况栏 + AI 记者/媒体裁决场景）、`MatchPressContext`（修复本地题库 `IsSweep` / `IsSweptLoss` / `IsCloseWin` 与提问措辞），并在全局与发布会系统提示词补充大小比分与赛制权重铁律。
+- **构建状态**：`EM.MatchCenterAndLife` `Release` 编译 `0` 警告 `0` 错误（SHA-256：`396832E884EE5234C65E1350C766530CB13E2AD3A9A062292D32D663223D6706`），已同步更新 `Release` 发布包（检测到游戏运行中，待关闭游戏后同步至游戏目录）。

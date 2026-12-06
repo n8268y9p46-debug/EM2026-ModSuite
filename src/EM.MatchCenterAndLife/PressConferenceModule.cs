@@ -278,7 +278,8 @@ namespace EM.MatchCenterAndLife
             int them = weT1 ? match.Team2Score : match.Team1Score;
             string mvpInfo = AiEcosystemEngine.FormatMvpWithSide(match, myId);
             string mvpTag = string.IsNullOrEmpty(mvpInfo) ? "" : $" · MVP: {mvpInfo}";
-            return $"最近正赛：{tour} · 我方 {myClub} {us}:{them} {opp} ({(us >= them ? "我方胜" : "我方负")}){mvpTag}";
+            string roundTag = AiEcosystemEngine.FormatMatchScoreWithRounds(match, myId, includeVerdict: true);
+            return $"最近正赛：{tour} ({match.SeriesType}) · 我方 {myClub} {us}:{them} {opp} ({(us >= them ? "我方胜" : "我方负")}{roundTag}){mvpTag}";
         }
 
         private sealed class MatchPressContext
@@ -305,17 +306,22 @@ namespace EM.MatchCenterAndLife
             public string MvpNick = "";
             public bool MvpIsOurs;
             public int Seed;
+            public AiEcosystemEngine.MatchRoundAnalysis RoundInfo = new();
+
+            public string ScoreDisplay => RoundInfo != null && RoundInfo.HasMapScores && !string.IsNullOrEmpty(RoundInfo.MapsCompact)
+                ? (RoundInfo.IsBo1 ? RoundInfo.MapsCompact : $"{Us}:{Them}（{RoundInfo.MapsCompact}）")
+                : $"{Us}:{Them}";
 
             public bool IsHeavyFavorite => OppRank - MyRank >= 10;
             public bool IsUnderdog => MyRank - OppRank >= 8;
             public bool IsClashOfTitans => MyRank <= 8 && OppRank <= 8;
             public bool IsHotStreak => RecentWins >= 3 && RecentLosses == 0;
             public bool IsSlump => RecentLosses >= 2;
-            public bool IsSweep => Won && Them == 0;
-            public bool IsCloseWin => Won && Them > 0;
+            public bool IsSweep => Won && (RoundInfo != null && RoundInfo.HasMapScores ? RoundInfo.IsDominantSweep : (Them == 0 && Us >= 2));
+            public bool IsCloseWin => Won && (RoundInfo != null && RoundInfo.HasMapScores ? RoundInfo.IsNailBiter : Them > 0);
             public bool IsUpsetWin => Won && IsUnderdog;
             public bool IsUpsetLoss => !Won && IsHeavyFavorite;
-            public bool IsSweptLoss => !Won && Us == 0;
+            public bool IsSweptLoss => !Won && (RoundInfo != null && RoundInfo.HasMapScores ? RoundInfo.IsDominantLoss : (Us == 0 && Them >= 2));
         }
 
         private static MatchPressContext CaptureContext(PressPhase phase, DataMatch match)
@@ -401,6 +407,7 @@ namespace EM.MatchCenterAndLife
                 c.Us = weT1 ? match.Team1Score : match.Team2Score;
                 c.Them = weT1 ? match.Team2Score : match.Team1Score;
                 c.Won = c.Us >= c.Them;
+                c.RoundInfo = AiEcosystemEngine.AnalyzeMatchRounds(match, myId);
 
                 if (!string.IsNullOrEmpty(match.MVPId))
                 {
@@ -533,7 +540,7 @@ namespace EM.MatchCenterAndLife
             const string systemPrompt =
                 "你是《Esports Manager 2026》的AI数据记者兼舆论评审。你必须基于用户提供的真实游戏数据，提出一条有具体数据支撑、有新闻张力、并且与当前赛前/赛后语境强相关的中文提问。" +
                 "不要泛泛而谈，至少引用两个具体事实（历史交手、近期战绩、双方VRS排名、主力/替补身份、球员状态/士气/体能/合同、发布会/董事会/直播/慈善/开箱/商业活动等）。" +
-                "【视角、伤病与自然人话铁律】：严格区分玩家俱乐部（我方）与对手俱乐部，区分我方队员与对手队员（包括MVP归属），区分主力首发与替补席，尊重选手真实的受伤/生病/休假/外出活动状态（不得把因伤休养误当成被无故雪藏）；若涉及转会/租借事件，必须严格分清是我方引援买入还是对方求购我方队员，邮件正文中的“我们”指代发件方而非玩家俱乐部；说话必须像真实记者与经理，严禁口播“评分XX/Form XX/士气XX”等游戏内部量化数值；未提供的数字严禁编造。" +
+                "【视角、伤病与自然人话铁律】：严格区分玩家俱乐部（我方）与对手俱乐部，区分我方队员与对手队员（包括MVP归属），区分主力首发与替补席，尊重选手真实的受伤/生病/休假/外出活动状态（不得把因伤休养误当成被无故雪藏）；若涉及转会/租借事件，必须严格分清是我方引援买入还是对方求购我方队员，邮件正文中的“我们”指代发件方而非玩家俱乐部；说话必须像真实记者与经理，严禁口播“评分XX/Form XX/士气XX”等游戏内部量化数值；评价比赛必须结合赛制（BO1/BO3/BO5）与具体小分（BO1中1:0绝不等于零封，必须区分13:0剃光头、13:1-13:4碾压、13:5-13:8稳健、13:9-13:11/加时险胜；BO3/BO5需兼顾大比分与每图小分/决胜图走势）；未提供的数字严禁编造。" +
                 "严格只输出一个合法JSON对象，不要Markdown代码块，不要多余解释。结构：{" +
                 "\"outlet\":\"媒体名\",\"reporter\":\"记者名\",\"topic\":\"议题标签\",\"question\":\"提问内容\",\"options\":[" +
                 "{\"badge\":\"四字语气\",\"reply\":\"经理现场回答\",\"tone\":\"assertive|calm|passionate|playful|stern|dismissive\",\"tag\":\"短标签\"}]}" +
@@ -900,12 +907,20 @@ namespace EM.MatchCenterAndLife
 
                 if (c.IsSweep)
                 {
+                    bool isShutout = c.RoundInfo != null && c.RoundInfo.IsTrueShutout;
+                    bool isBo1Blowout = c.RoundInfo != null && c.RoundInfo.IsBo1 && !isShutout;
+                    string sweepTag = isShutout ? "13:0 零封血洗" : (isBo1Blowout ? "单边碾压" : "零封横扫");
+                    string sweepQ = isShutout
+                        ? $"直接在 {c.ScoreDisplay} 零封剃光头血洗 {c.Opp}！整张图一分不让、完全不给对手喘息机会，这是近期 {c.Club} 打得最具统治力的一场吗？"
+                        : (isBo1Blowout
+                            ? $"{c.ScoreDisplay} 单边碾压拿下 {c.Opp}！从手枪局到长枪局几乎全程压制，这是近期 {c.Club} 打得最具统治力的一场吗？"
+                            : $"{c.ScoreDisplay} 干脆利落零封 {c.Opp}！整场系列赛几乎没给对手翻盘窗口，这是近期 {c.Club} 打得最具统治力的一场吗？");
                     pool.Add(new PressQuestionItem
                     {
                         Outlet = "HLTV 资深记者",
                         ReporterName = "Milan · HLTV",
-                        TopicTag = "零封横扫",
-                        Question = $"{c.Us}:{c.Them} 干脆利落零封 {c.Opp}！从手枪局到长枪局几乎没给对手任何翻盘窗口，这是近期 {c.Club} 打得最具统治力的一场吗？",
+                        TopicTag = sweepTag,
+                        Question = sweepQ,
                         Options = new List<PressAnswerOption>
                         {
                             Opt("剑指冠军", $"这还远不是我们的上限！今天只是热身，本届 {c.Tour} 无论后面站着谁，我们都会用同样的强度推过去。", PressToneKind.Assertive, 7, 3, 1, 3, 2200, 13800, "统治级宣言"),
@@ -920,8 +935,10 @@ namespace EM.MatchCenterAndLife
                 {
                     Outlet = "HLTV 资深记者",
                     ReporterName = "Milan · HLTV",
-                    TopicTag = "硬仗转折点",
-                    Question = $"在 {c.Tour} 以 {c.Us}:{c.Them} 拿下 {c.Opp}，比赛过程火花四溅。你觉得今天把天平彻底倾向你们这边的关键转折点是什么？",
+                    TopicTag = c.IsCloseWin ? "胶着鏖战复盘" : "硬仗转折点",
+                    Question = c.IsCloseWin
+                        ? $"在 {c.Tour} 以 {c.ScoreDisplay} 惊险拿下 {c.Opp}，双方咬得极紧。你觉得今天在最窒息的回合里，把天平倾向你们这边的关键转折点是什么？"
+                        : $"在 {c.Tour} 以 {c.ScoreDisplay} 拿下 {c.Opp}，比赛过程火花四溅。你觉得今天把天平彻底倾向你们这边的关键转折点是什么？",
                     Options = new List<PressAnswerOption>
                     {
                         Opt("复盘战术暂停", $"对面起势的那波我们及时叫停，调整了中路道具交换节奏，把 {c.Opp} 最舒服的默认点位彻底切碎了。", PressToneKind.Calm, 4, 2, 1, 5, 1100, 5900, "神级暂停"),
@@ -953,12 +970,14 @@ namespace EM.MatchCenterAndLife
 
                 if (c.IsSweptLoss)
                 {
+                    bool isShutoutLoss = c.RoundInfo != null && c.RoundInfo.IsBo1 && c.RoundInfo.OppShutoutMaps > 0;
+                    string lossTag = isShutoutLoss ? "0:13 零封惨败" : (c.RoundInfo != null && c.RoundInfo.IsBo1 ? "单边惨败复盘" : "零封复盘");
                     pool.Add(new PressQuestionItem
                     {
                         Outlet = "HLTV 资深记者",
                         ReporterName = "Milan · HLTV",
-                        TopicTag = "零封复盘",
-                        Question = $"{c.Us}:{c.Them} 被 {c.Opp} 直落带走，几乎整场都被压着打。是 BP 阶段就踩进了陷阱，还是队员今天整体状态失常？",
+                        TopicTag = lossTag,
+                        Question = $"{c.ScoreDisplay} 被 {c.Opp} 压制带走，几乎整场都被压着打。是 BP 阶段就踩进了陷阱，还是队员今天整体状态失常？",
                         Options = new List<PressAnswerOption>
                         {
                             Opt("冷静诊断", $"我们在前期控图权上丢得太快，导致经济链一直被 {c.Opp} 压死。问题很清晰，接下来两天我们会推翻重练这套防守站位。", PressToneKind.Calm, 3, 1, 1, 4, 300, 5400, "对症下药"),

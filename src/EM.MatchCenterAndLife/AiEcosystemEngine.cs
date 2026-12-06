@@ -446,6 +446,299 @@ namespace EM.MatchCenterAndLife
             return $"{p.Nick}[{rosterPos}{rolePart}, {age}岁]: 实力定位={skillTier}, {formTier}, {moraleTier}, {fitnessTier}, 薪资 ${salary:N0}, 参考身价 ${cost:N0}{contractPart}{flagPart}";
         }
 
+        internal sealed class MatchRoundAnalysis
+        {
+            public bool HasMapScores;
+            public bool IsBo1;
+            public bool Won;
+            public int SeriesUs;
+            public int SeriesThem;
+            public int MapCount;
+            public int TotalOurRounds;
+            public int TotalOppRounds;
+            public int NetRounds => TotalOurRounds - TotalOppRounds;
+            public int OurShutoutMaps;   // 13:0
+            public int OppShutoutMaps;   // 0:13
+            public int OurBlowoutMaps;   // margin >= 9 (13:0..13:4)
+            public int OppBlowoutMaps;   // margin <= -9 (0:13..4:13)
+            public int CloseOrOtMaps;    // |margin| <= 4 or OT
+            public int OtMaps;
+            public int DeciderDiff;
+            public bool DeciderIsOt;
+            public bool IsTrueShutout;    // BO1 13:0
+            public bool IsDominantSweep;  // true crushing win (BO1 13:0..13:4, or BO3/BO5 2:0/3:0 without close grind)
+            public bool IsDominantLoss;   // symmetric crushing loss
+            public bool IsNailBiter;      // close grind / OT / 2:0 where every map was close / 2:1 or 3:2 tight decider
+            public string MapsCompact = "";   // e.g. "Mirage 13:10" or "Mirage 13:10, Inferno 13:2"
+            public string VerdictLabel = "";  // e.g. "13:0 剃光头零封血洗" / "胶着苦战险胜" / "大比分虽为2:0，但图图鏖战极度胶着"
+        }
+
+        private static List<MapOverallRecord> CollectMatchMapRecords(DataMatch match)
+        {
+            var list = new List<MapOverallRecord>();
+            if (match == null) return list;
+            try
+            {
+                var direct = match.MapStats;
+                if (direct != null && direct.Count > 0)
+                {
+                    for (int i = 0; i < direct.Count; i++)
+                    {
+                        var r = direct.get_Item(i);
+                        if (r != null) list.Add(r);
+                    }
+                    return list;
+                }
+            }
+            catch { }
+            try
+            {
+                var ids = match.MapStatsIds;
+                if (ids != null && ids.Count > 0)
+                {
+                    for (int i = 0; i < ids.Count; i++)
+                    {
+                        var r = MapStatsStorage.Get(ids.get_Item(i));
+                        if (r != null) list.Add(r);
+                    }
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public static MatchRoundAnalysis AnalyzeMatchRounds(DataMatch match, string myTeamId)
+        {
+            var a = new MatchRoundAnalysis();
+            if (match == null) return a;
+            try
+            {
+                string myId = !string.IsNullOrEmpty(myTeamId) ? myTeamId : (GlobalValues.TeamId ?? "");
+                bool weT1 = string.Equals(match.Team1Id, myId, StringComparison.OrdinalIgnoreCase);
+                string oppId = weT1 ? match.Team2Id : match.Team1Id;
+                a.SeriesUs = weT1 ? match.Team1Score : match.Team2Score;
+                a.SeriesThem = weT1 ? match.Team2Score : match.Team1Score;
+                a.Won = a.SeriesUs >= a.SeriesThem;
+
+                string seriesStr = "";
+                try { seriesStr = match.SeriesType.ToString(); } catch { }
+                bool seriesIsBo1 = seriesStr.IndexOf("1", StringComparison.Ordinal) >= 0 &&
+                                   seriesStr.IndexOf("3", StringComparison.Ordinal) < 0 &&
+                                   seriesStr.IndexOf("5", StringComparison.Ordinal) < 0;
+
+                var recs = CollectMatchMapRecords(match);
+                var mapTokens = new List<string>();
+                int played = 0;
+
+                for (int i = 0; i < recs.Count; i++)
+                {
+                    var rec = recs[i];
+                    if (rec == null) continue;
+                    int ourR = 0, oppR = 0;
+                    try
+                    {
+                        ourR = rec.GetTeamScore(myId);
+                        oppR = rec.GetTeamScore(oppId);
+                    }
+                    catch { continue; }
+                    if (ourR <= 0 && oppR <= 0) continue;
+
+                    played++;
+                    int diff = ourR - oppR;
+                    int absDiff = Math.Abs(diff);
+                    int maxR = Math.Max(ourR, oppR);
+                    int minR = Math.Min(ourR, oppR);
+                    bool isOt = maxR > 13;
+
+                    a.TotalOurRounds += ourR;
+                    a.TotalOppRounds += oppR;
+                    if (isOt) a.OtMaps++;
+                    if (isOt || absDiff <= 4) a.CloseOrOtMaps++;
+                    if (diff > 0 && minR == 0 && maxR >= 13) a.OurShutoutMaps++;
+                    if (diff < 0 && minR == 0 && maxR >= 13) a.OppShutoutMaps++;
+                    if (!isOt && diff >= 9) a.OurBlowoutMaps++;
+                    if (!isOt && diff <= -9) a.OppBlowoutMaps++;
+
+                    a.DeciderDiff = diff;
+                    a.DeciderIsOt = isOt;
+
+                    string mapName = "Map" + played;
+                    try { mapName = UiTheme.FormatMapName(rec.Map); } catch { }
+                    string otTag = isOt ? "(加时)" : "";
+                    mapTokens.Add($"{mapName} {ourR}:{oppR}{otTag}");
+                }
+
+                a.MapCount = played;
+                a.HasMapScores = played > 0;
+                a.IsBo1 = seriesIsBo1 || (played == 1 && (a.SeriesUs + a.SeriesThem == 1));
+                a.MapsCompact = string.Join(", ", mapTokens);
+
+                if (!a.HasMapScores)
+                    return a;
+
+                float avgSigned = (float)a.NetRounds / Math.Max(1, played);
+                string netStr = a.NetRounds > 0 ? $"+{a.NetRounds}" : a.NetRounds.ToString();
+
+                if (a.IsBo1)
+                {
+                    // BO1: 100% weight on the single map's round score!
+                    if (a.Won)
+                    {
+                        if (a.OurShutoutMaps > 0)
+                        {
+                            a.IsTrueShutout = true;
+                            a.IsDominantSweep = true;
+                            a.VerdictLabel = "13:0 剃光头零封血洗";
+                        }
+                        else if (a.OurBlowoutMaps > 0)
+                        {
+                            a.IsDominantSweep = true;
+                            a.VerdictLabel = $"单边碾压大胜（净胜 {netStr} 回合）";
+                        }
+                        else if (a.OtMaps > 0)
+                        {
+                            a.IsNailBiter = true;
+                            a.VerdictLabel = "加时鏖战惊险拿下";
+                        }
+                        else if (a.CloseOrOtMaps > 0)
+                        {
+                            a.IsNailBiter = true;
+                            a.VerdictLabel = $"胶着苦战险胜（仅赢 {a.NetRounds} 回合，绝非轻松碾压）";
+                        }
+                        else
+                        {
+                            a.VerdictLabel = $"稳健掌控取胜（净胜 {netStr} 回合）";
+                        }
+                    }
+                    else
+                    {
+                        if (a.OppShutoutMaps > 0)
+                        {
+                            a.IsDominantLoss = true;
+                            a.VerdictLabel = "0:13 遭剃光头零封惨败";
+                        }
+                        else if (a.OppBlowoutMaps > 0)
+                        {
+                            a.IsDominantLoss = true;
+                            a.VerdictLabel = $"遭单边碾压惨败（净负 {a.NetRounds} 回合）";
+                        }
+                        else if (a.OtMaps > 0)
+                        {
+                            a.IsNailBiter = true;
+                            a.VerdictLabel = "加时苦战惜败";
+                        }
+                        else if (a.CloseOrOtMaps > 0)
+                        {
+                            a.IsNailBiter = true;
+                            a.VerdictLabel = $"胶着鏖战惜败（仅差 {Math.Abs(a.NetRounds)} 回合）";
+                        }
+                        else
+                        {
+                            a.VerdictLabel = $"节奏受制完败（净负 {a.NetRounds} 回合）";
+                        }
+                    }
+                }
+                else if (a.Won && a.SeriesThem == 0)
+                {
+                    // BO3/BO5 clean series sweep (2:0 / 3:0): balance series sweep + per-map round margins
+                    if (a.CloseOrOtMaps == played)
+                    {
+                        a.IsNailBiter = true;
+                        a.VerdictLabel = $"大比分虽为 {a.SeriesUs}:0，但图图鏖战极度胶着（总回合 {a.TotalOurRounds}:{a.TotalOppRounds}，净胜 {netStr}，绝非轻松碾压）";
+                    }
+                    else if (a.OurShutoutMaps > 0 && a.CloseOrOtMaps > 0)
+                    {
+                        a.IsDominantSweep = true;
+                        a.VerdictLabel = $"{a.SeriesUs}:0 零封但进程冷热不均（含一图 13:0 血洗，另有图打得极胶着，总回合 {a.TotalOurRounds}:{a.TotalOppRounds}）";
+                    }
+                    else if (avgSigned >= 7.0f || (a.OurShutoutMaps > 0 && a.CloseOrOtMaps == 0))
+                    {
+                        a.IsDominantSweep = true;
+                        a.VerdictLabel = $"全程碾压式 {a.SeriesUs}:0 零封横扫（总回合 {a.TotalOurRounds}:{a.TotalOppRounds}，净胜 {netStr}）";
+                    }
+                    else
+                    {
+                        a.IsDominantSweep = avgSigned >= 5.5f && a.CloseOrOtMaps == 0;
+                        a.VerdictLabel = $"稳健 {a.SeriesUs}:0 拿下（总回合 {a.TotalOurRounds}:{a.TotalOppRounds}，净胜 {netStr}）";
+                    }
+                }
+                else if (!a.Won && a.SeriesUs == 0)
+                {
+                    // BO3/BO5 swept loss (0:2 / 0:3)
+                    if (a.CloseOrOtMaps == played)
+                    {
+                        a.IsNailBiter = true;
+                        a.VerdictLabel = $"大比分虽为 0:{a.SeriesThem}，但图图紧咬惜败（总回合 {a.TotalOurRounds}:{a.TotalOppRounds}，并非溃败）";
+                    }
+                    else if (avgSigned <= -7.0f || (a.OppShutoutMaps > 0 && a.CloseOrOtMaps == 0))
+                    {
+                        a.IsDominantLoss = true;
+                        a.VerdictLabel = $"遭 0:{a.SeriesThem} 全程碾压零封（总回合 {a.TotalOurRounds}:{a.TotalOppRounds}）";
+                    }
+                    else
+                    {
+                        a.IsDominantLoss = avgSigned <= -5.5f && a.CloseOrOtMaps == 0;
+                        a.VerdictLabel = $"0:{a.SeriesThem} 完败（总回合 {a.TotalOurRounds}:{a.TotalOppRounds}）";
+                    }
+                }
+                else
+                {
+                    // BO3/BO5 split series (2:1, 3:1, 3:2, 1:2, 1:3, 2:3): balance series, decider weight, and total rounds
+                    bool wentFull = (a.SeriesUs == 2 && a.SeriesThem == 1) || (a.SeriesUs == 1 && a.SeriesThem == 2) ||
+                                    (a.SeriesUs == 3 && a.SeriesThem == 2) || (a.SeriesUs == 2 && a.SeriesThem == 3);
+                    if (a.Won)
+                    {
+                        if (wentFull && (a.DeciderIsOt || Math.Abs(a.DeciderDiff) <= 4))
+                        {
+                            a.IsNailBiter = true;
+                            a.VerdictLabel = $"打满惊险绝杀（决胜图拉满，总回合 {a.TotalOurRounds}:{a.TotalOppRounds}，净胜 {netStr}）";
+                        }
+                        else if (wentFull && a.DeciderDiff >= 8)
+                        {
+                            a.VerdictLabel = $"拉满后决胜图强势碾压终结（决胜图净胜 +{a.DeciderDiff} 回合，总回合 {a.TotalOurRounds}:{a.TotalOppRounds}）";
+                        }
+                        else if (a.OppBlowoutMaps > 0)
+                        {
+                            a.IsNailBiter = true;
+                            a.VerdictLabel = $"顶住单图大比分溃败压力韧性翻盘（总回合 {a.TotalOurRounds}:{a.TotalOppRounds}，净胜 {netStr}）";
+                        }
+                        else
+                        {
+                            a.VerdictLabel = $"有来有回拿下系列赛（总回合 {a.TotalOurRounds}:{a.TotalOppRounds}，净胜 {netStr}）";
+                        }
+                    }
+                    else
+                    {
+                        if (wentFull && (a.DeciderIsOt || Math.Abs(a.DeciderDiff) <= 4))
+                        {
+                            a.IsNailBiter = true;
+                            a.VerdictLabel = $"打满决胜图毫厘惜败（总回合 {a.TotalOurRounds}:{a.TotalOppRounds}，净胜 {netStr}）";
+                        }
+                        else if (wentFull && a.DeciderDiff <= -8)
+                        {
+                            a.VerdictLabel = $"拖入决胜图后体能/节奏崩盘落败（决胜图净负 {a.DeciderDiff} 回合，总回合 {a.TotalOurRounds}:{a.TotalOppRounds}）";
+                        }
+                        else
+                        {
+                            a.VerdictLabel = $"苦战不敌落败（总回合 {a.TotalOurRounds}:{a.TotalOppRounds}，净胜 {netStr}）";
+                        }
+                    }
+                }
+            }
+            catch { }
+            return a;
+        }
+
+        public static string FormatMatchScoreWithRounds(DataMatch match, string myTeamId, bool includeVerdict = true)
+        {
+            if (match == null) return "";
+            var a = AnalyzeMatchRounds(match, myTeamId);
+            if (!a.HasMapScores) return "";
+            return includeVerdict && !string.IsNullOrEmpty(a.VerdictLabel)
+                ? $"，小分[{a.MapsCompact}]，局势定性:{a.VerdictLabel}"
+                : $"，小分[{a.MapsCompact}]";
+        }
+
         public static string FormatMvpWithSide(DataMatch match, string myTeamId)
         {
             if (match == null || string.IsNullOrEmpty(match.MVPId)) return "";
@@ -562,7 +855,8 @@ namespace EM.MatchCenterAndLife
                     int them = weT1 ? lastMatch.Team2Score : lastMatch.Team1Score;
                     string mvpInfo = FormatMvpWithSide(lastMatch, myId);
                     string mvpPart = string.IsNullOrEmpty(mvpInfo) ? "" : $"，本场MVP: {mvpInfo}";
-                    sb.AppendLine($"最近完赛正赛: {tour} | 我方 {myClub} {us}:{them} 对手 {opp}（{(us >= them ? "我方获胜" : "我方落败")}{mvpPart}）");
+                    string roundPart = FormatMatchScoreWithRounds(lastMatch, myId, includeVerdict: true);
+                    sb.AppendLine($"最近完赛正赛: {tour} ({lastMatch.SeriesType}) | 我方 {myClub} {us}:{them} 对手 {opp}（{(us >= them ? "我方获胜" : "我方落败")}{roundPart}{mvpPart}）");
                 }
 
                 var nextMatch = ProLifeEngine.FindNextUpcomingUserMatch();
@@ -655,7 +949,8 @@ namespace EM.MatchCenterAndLife
                         int them = weT1 ? m.Team2Score : m.Team1Score;
                         string mvp = FormatMvpWithSide(m, myId);
                         string mvpPart = string.IsNullOrEmpty(mvp) ? "" : $", MVP:{mvp}";
-                        sb.AppendLine($"- {m.Date.Year}-{m.Date.Month:D2}-{m.Date.Day:D2} {GetTourneyTag(m)} | {myClub} {us}:{them} {GetOpponentName(m)} ({(us >= them ? "我方胜" : "我方负")}{mvpPart})");
+                        string roundPart = FormatMatchScoreWithRounds(m, myId, includeVerdict: false);
+                        sb.AppendLine($"- {m.Date.Year}-{m.Date.Month:D2}-{m.Date.Day:D2} {GetTourneyTag(m)} ({m.SeriesType}) | {myClub} {us}:{them} {GetOpponentName(m)} ({(us >= them ? "我方胜" : "我方负")}{roundPart}{mvpPart})");
                     }
                 }
 
@@ -673,7 +968,8 @@ namespace EM.MatchCenterAndLife
                         bool weT1 = m.Team1Id == myId;
                         int us = weT1 ? m.Team1Score : m.Team2Score;
                         int them = weT1 ? m.Team2Score : m.Team1Score;
-                        sb.AppendLine($"- {m.Date.Year}-{m.Date.Month:D2}-{m.Date.Day:D2} {GetTourneyTag(m)} | {myClub} {us}:{them} {GetOpponentName(next)} ({(us >= them ? "我方胜" : "我方负")})");
+                        string roundPart = FormatMatchScoreWithRounds(m, myId, includeVerdict: false);
+                        sb.AppendLine($"- {m.Date.Year}-{m.Date.Month:D2}-{m.Date.Day:D2} {GetTourneyTag(m)} ({m.SeriesType}) | {myClub} {us}:{them} {GetOpponentName(next)} ({(us >= them ? "我方胜" : "我方负")}{roundPart})");
                         shown++;
                     }
                     if (shown == 0)
@@ -757,7 +1053,8 @@ namespace EM.MatchCenterAndLife
                    "3. 严禁修改 VRS 排位分（本系统不干预正赛 VRS）。\n" +
                    "4. 不要在文案中使用 Emoji 表情符号（游戏字体不支持彩色 Emoji），请用纯中文、标点和数字。\n" +
                    "5. 【视角与事实防混淆铁律】：严格区分“玩家俱乐部（我方/本队）”与“对手/对方俱乐部”、区分“卖方/出借方”与“买方/租入方”、区分“主力首发”与“替补席”、区分“我方队员 MVP”与“对手队员 MVP”；任何引用邮件正文中的“我们/我方”均属于发件方，不代表玩家俱乐部。所有排名、比分、金额与合同信息必须以输入档案为准，未提供的事实严禁编造。\n" +
-                   "6. 【自然人话与伤病状态铁律】：所有发言必须像真实电竞圈人物的自然口吻，严禁像机器人一样把游戏内部面板数值念出口（禁止说“评分16.5”“状态97”“Form 97”“士气/体能XX”等量化游戏属性；真实世界概念如比分、年龄、薪资、转会费、VRS排名、休养天数可自然提及）。若档案标明某选手处于受伤/生病/休假/参加外部活动状态，必须尊重该客观事实，不得将其误读为被无故雪藏或要求带伤强行出战。\n\n" +
+                   "6. 【自然人话与伤病状态铁律】：所有发言必须像真实电竞圈人物的自然口吻，严禁像机器人一样把游戏内部面板数值念出口（禁止说“评分16.5”“状态97”“Form 97”“士气/体能XX”等量化游戏属性；真实世界概念如比分、年龄、薪资、转会费、VRS排名、休养天数可自然提及）。若档案标明某选手处于受伤/生病/休假/参加外部活动状态，必须尊重该客观事实，不得将其误读为被无故雪藏或要求带伤强行出战。\n" +
+                   "7. 【大小比分与赛制权重铁律】：评价比赛强弱必须结合赛制（BO1/BO3/BO5）与每张地图的具体小分（回合比分）以及【局势定性】：BO1 中 1:0 仅代表赢下一图，绝不等于零封——必须区分 13:0（剃光头零封血洗）、13:1-13:4（单边碾压）、13:5-13:8（稳健掌控）、13:9-13:11/加时（胶着险胜）；BO3/BO5 需兼顾大比分、每图小分与决胜图走势（例如 2:0 若两图均为 13:11/加时，绝不能说成轻松碾压；2:1 若决胜图 13:2 则是强势收官）。\n\n" +
                    "【本角色允许的数值范围】\n" + bounds + "\n\n" +
                    "【必须严格遵守的 JSON 结构】\n{\n" +
                    "  \"consequences\": {\n" +
