@@ -1227,6 +1227,7 @@ namespace EM.ClubAndTourneySuite
         private static int _pendingExtraYear;
         private static bool _consumedSavedPlanThisRoll;
         private static readonly Dictionary<string, Sprite> _tourneyLogoCache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _missingTourneyLogos = new(StringComparer.OrdinalIgnoreCase);
 
         public static List<string> LastSeasonRollSummary { get; } = new();
         public static int LastRolledYear { get; private set; }
@@ -1592,15 +1593,22 @@ namespace EM.ClubAndTourneySuite
                 sprite = cached;
                 return true;
             }
+            if (_missingTourneyLogos.Contains(key))
+                return false;
             try
             {
                 string pngPath = Path.Combine(SuiteConfig.CustomTourneyLogosDir, key + ".png");
-                if (!File.Exists(pngPath)) return false;
+                if (!File.Exists(pngPath))
+                {
+                    _missingTourneyLogos.Add(key);
+                    return false;
+                }
                 var bytes = File.ReadAllBytes(pngPath);
                 var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
                 if (!ImageConversion.LoadImage(tex, bytes, false))
                 {
                     UnityEngine.Object.Destroy(tex);
+                    _missingTourneyLogos.Add(key);
                     return false;
                 }
                 tex.wrapMode = TextureWrapMode.Clamp;
@@ -1677,17 +1685,32 @@ namespace EM.ClubAndTourneySuite
             return 0;
         }
 
-        private static string StripMajorYearSuffix(string key)
+        private static string StripTrailingYearSuffix(string key)
         {
             if (string.IsNullOrWhiteSpace(key)) return key;
             string k = key.Trim();
-            if (k.Length > 11 && k.StartsWith("major_", StringComparison.OrdinalIgnoreCase) && k[k.Length - 5] == '_')
+            if (k.Length > 5 && k[k.Length - 5] == '_')
             {
                 string tail = k.Substring(k.Length - 4);
                 if (int.TryParse(tail, out int yr) && yr >= 2000 && yr <= 2100)
                     return k.Substring(0, k.Length - 5);
             }
             return k;
+        }
+
+        private static string ResolveYearlyCustomKey(string baseKey, int yr)
+        {
+            if (string.IsNullOrWhiteSpace(baseKey)) return null;
+            string cleanBase = StripTrailingYearSuffix(baseKey);
+            if (yr >= 2000 && yr <= 2100)
+            {
+                string yearKey = $"{cleanBase}_{yr}";
+                if (TryGetCustomTourneySprite(yearKey, out _))
+                    return yearKey;
+            }
+            if (TryGetCustomTourneySprite(cleanBase, out _))
+                return cleanBase;
+            return null;
         }
 
         private static string ResolveBestLogoKeyForTournament(string idOrKey, string fallbackKey = null)
@@ -1699,28 +1722,39 @@ namespace EM.ClubAndTourneySuite
                     var t = DataTournaments.Get(idOrKey);
                     if (t != null)
                     {
-                        // For all Majors (both newly rotated and historical), resolve per-city + per-year:
-                        // 1) Try exact year match (e.g. major_katowice_2024, major_berlin_2019, major_shanghai_2031)
-                        // 2) If year is outside 2020..2036 (or no yearly file), fall back cleanly to yearless major_<city>.
+                        int yr = ExtractTournamentYear(t);
+
+                        // 1) Majors: resolve per-city + per-year (2020..2036 exact match, else yearless major_<city>).
                         if (t.Tier == TournamentType.Major ||
                             (!string.IsNullOrEmpty(t.LogoKey) && t.LogoKey.StartsWith("major_", StringComparison.OrdinalIgnoreCase)))
                         {
                             string baseKey = (!string.IsNullOrEmpty(t.LogoKey) && t.LogoKey.StartsWith("major_", StringComparison.OrdinalIgnoreCase))
-                                ? StripMajorYearSuffix(t.LogoKey)
+                                ? StripTrailingYearSuffix(t.LogoKey)
                                 : ResolveMajorCityLogoKey(t.City, t.Name);
 
-                            if (!string.IsNullOrEmpty(baseKey))
-                            {
-                                int yr = ExtractTournamentYear(t);
-                                if (yr >= 2000 && yr <= 2100)
-                                {
-                                    string yearKey = $"{baseKey}_{yr}";
-                                    if (TryGetCustomTourneySprite(yearKey, out _))
-                                        return yearKey;
-                                }
-                                if (TryGetCustomTourneySprite(baseKey, out _))
-                                    return baseKey;
-                            }
+                            string resolvedMajor = ResolveYearlyCustomKey(baseKey, yr);
+                            if (!string.IsNullOrEmpty(resolvedMajor))
+                                return resolvedMajor;
+                        }
+
+                        // 2) Non-Major (T1/T2/T3/T4): resolve per-year custom logo (e.g. "PGL Bucharest_2024", "IEM Dallas_2030")
+                        //    falling back to yearless base key if outside 2020..2036 or no yearly set exists.
+                        string rawKey = !string.IsNullOrEmpty(t.LogoKey) ? t.LogoKey.Trim() : (t.Name ?? "").Trim();
+                        if (t.Tier != TournamentType.Major &&
+                            string.Equals(rawKey, "IEM Cologne Major", StringComparison.OrdinalIgnoreCase))
+                        {
+                            rawKey = "IEM Cologne";
+                        }
+
+                        string resolved = ResolveYearlyCustomKey(rawKey, yr);
+                        if (!string.IsNullOrEmpty(resolved))
+                            return resolved;
+
+                        if (!string.IsNullOrEmpty(t.Name) && !string.Equals(t.Name.Trim(), rawKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string byName = ResolveYearlyCustomKey(t.Name.Trim(), yr);
+                            if (!string.IsNullOrEmpty(byName))
+                                return byName;
                         }
 
                         if (!string.IsNullOrEmpty(t.LogoKey))
@@ -1801,12 +1835,28 @@ namespace EM.ClubAndTourneySuite
             if (entry == null) return null;
             try
             {
+                int yr = 0;
+                try
+                {
+                    if (entry.DateEnd.Year >= 2000 && entry.DateEnd.Year <= 2100)
+                        yr = entry.DateEnd.Year;
+                }
+                catch { }
+                if (yr == 0 && !string.IsNullOrEmpty(entry.TournamentId))
+                    yr = ExtractTournamentYear(DataTournaments.Get(entry.TournamentId));
+                if (yr == 0 && !string.IsNullOrEmpty(entry.TournamentName))
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(entry.TournamentName, @"\b(20\d{2})\b");
+                    if (m.Success && int.TryParse(m.Groups[1].Value, out int parsed))
+                        yr = parsed;
+                }
+
                 bool isMajor = entry.Tier == TournamentType.Major ||
                                (!string.IsNullOrEmpty(entry.LogoKey) && entry.LogoKey.StartsWith("major_", StringComparison.OrdinalIgnoreCase));
                 if (isMajor)
                 {
                     string baseKey = (!string.IsNullOrEmpty(entry.LogoKey) && entry.LogoKey.StartsWith("major_", StringComparison.OrdinalIgnoreCase))
-                        ? StripMajorYearSuffix(entry.LogoKey)
+                        ? StripTrailingYearSuffix(entry.LogoKey)
                         : ResolveMajorCityLogoKey(entry.City, entry.TournamentName);
 
                     if (string.IsNullOrEmpty(baseKey) && !string.IsNullOrEmpty(entry.TournamentId))
@@ -1814,37 +1864,29 @@ namespace EM.ClubAndTourneySuite
                         var t = DataTournaments.Get(entry.TournamentId);
                         if (t != null)
                             baseKey = (!string.IsNullOrEmpty(t.LogoKey) && t.LogoKey.StartsWith("major_", StringComparison.OrdinalIgnoreCase))
-                                ? StripMajorYearSuffix(t.LogoKey)
+                                ? StripTrailingYearSuffix(t.LogoKey)
                                 : ResolveMajorCityLogoKey(t.City, t.Name);
                     }
 
-                    if (!string.IsNullOrEmpty(baseKey))
-                    {
-                        int yr = 0;
-                        try
-                        {
-                            if (entry.DateEnd.Year >= 2000 && entry.DateEnd.Year <= 2100)
-                                yr = entry.DateEnd.Year;
-                        }
-                        catch { }
-                        if (yr == 0 && !string.IsNullOrEmpty(entry.TournamentId))
-                            yr = ExtractTournamentYear(DataTournaments.Get(entry.TournamentId));
-                        if (yr == 0 && !string.IsNullOrEmpty(entry.TournamentName))
-                        {
-                            var m = System.Text.RegularExpressions.Regex.Match(entry.TournamentName, @"\b(20\d{2})\b");
-                            if (m.Success && int.TryParse(m.Groups[1].Value, out int parsed))
-                                yr = parsed;
-                        }
+                    string resolvedMajor = ResolveYearlyCustomKey(baseKey, yr);
+                    if (!string.IsNullOrEmpty(resolvedMajor))
+                        return resolvedMajor;
+                }
 
-                        if (yr >= 2000 && yr <= 2100)
-                        {
-                            string yearKey = $"{baseKey}_{yr}";
-                            if (TryGetCustomTourneySprite(yearKey, out _))
-                                return yearKey;
-                        }
-                        if (TryGetCustomTourneySprite(baseKey, out _))
-                            return baseKey;
-                    }
+                // T1/T2/other tournaments: resolve exact year match (e.g. "PGL Bucharest_2024") or yearless fallback
+                string rawKey = !string.IsNullOrEmpty(entry.LogoKey) ? entry.LogoKey.Trim() : (entry.TournamentName ?? "").Trim();
+                if (!isMajor && string.Equals(rawKey, "IEM Cologne Major", StringComparison.OrdinalIgnoreCase))
+                    rawKey = "IEM Cologne";
+
+                string resolved = ResolveYearlyCustomKey(rawKey, yr);
+                if (!string.IsNullOrEmpty(resolved))
+                    return resolved;
+
+                if (!string.IsNullOrEmpty(entry.TournamentName))
+                {
+                    string byName = ResolveYearlyCustomKey(entry.TournamentName.Trim(), yr);
+                    if (!string.IsNullOrEmpty(byName))
+                        return byName;
                 }
 
                 if (!string.IsNullOrEmpty(entry.TournamentId))
@@ -2685,7 +2727,11 @@ namespace EM.ClubAndTourneySuite
                         if (!string.IsNullOrEmpty(p1.Description)) t.Description = p1.Description;
                         if (!string.IsNullOrEmpty(p1.Country)) t.Country = p1.Country;
                         if (!string.IsNullOrEmpty(p1.City)) t.City = p1.City;
-                        if (!string.IsNullOrEmpty(p1.LogoKey)) t.LogoKey = p1.LogoKey;
+                        if (!string.IsNullOrEmpty(p1.LogoKey))
+                        {
+                            string resolved = ResolveYearlyCustomKey(p1.LogoKey, year);
+                            t.LogoKey = !string.IsNullOrEmpty(resolved) ? resolved : p1.LogoKey;
+                        }
                         if (!string.IsNullOrEmpty(p1.CupId)) t.CupId = p1.CupId;
                         if (t.PrizeFund > 0 && p1.PrizeScale > 0.5 && p1.PrizeScale < 2.5)
                         {
@@ -2721,7 +2767,11 @@ namespace EM.ClubAndTourneySuite
                             t.Country = (!string.IsNullOrEmpty(p.Country) && p.Country != "-") ? p.Country : "";
                             t.City = (!string.IsNullOrEmpty(p.City) && p.City != "-") ? p.City : "";
                         }
-                        if (!string.IsNullOrEmpty(p.LogoKey)) t.LogoKey = p.LogoKey;
+                        if (!string.IsNullOrEmpty(p.LogoKey))
+                        {
+                            string resolved = ResolveYearlyCustomKey(p.LogoKey, year);
+                            t.LogoKey = !string.IsNullOrEmpty(resolved) ? resolved : p.LogoKey;
+                        }
 
                         int basePrize = tierChanged ? refPrize[targetTier] : (t.PrizeFund > 0 ? t.PrizeFund : refPrize[targetTier]);
                         if (p.PrizeScale > 0.2 && p.PrizeScale < 3.0)

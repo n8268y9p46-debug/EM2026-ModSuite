@@ -377,3 +377,11 @@
   - 查明奖杯陈列室右侧详情直接调用 `ImageLoader.InitTournamentByLogoKey(entry.LogoKey)`，而 3D 墙面徽标直接调用 `TrophyRoomStage.TournamentLogo(entry.LogoKey)`，此前均绕过了按 `DataTournament.Id` 解析年份图标的钩子，导致 2030 年科隆 Major 仍显示原版 `COLOGNE MAJOR 2026`。
   - 新增 `TrophyRoomData.Collect` Postfix（对 `Featured` / `Minor` 全部奖杯条目按城市与完赛年份重写 `entry.LogoKey` 为 `major_<city>_<year>`，超出 2020–2036 自动回退无年份 `major_<city>`）及 `TrophyRoomStage.TournamentLogo` Prefix（直接向 3D 墙面返回自定义年份/兜底 Sprite）。
 - **编译与三端同步**：`EM.ClubAndTourneySuite` `Release` 编译 `0` 警告 `0` 错误，已同步更新 `Release\` 与游戏插件目录，三端 SHA-256 一致（`22F1254F748AAC43...`）。
+
+### 补充更新（2026-12-07 — T1/T2 赛事图标 2020–2036 年份细化制作与全级别通用年份自动匹配）
+
+- **26 组含内置年份的 T1/T2 赛事图标全量精细化重制**（[generate_yearly_t1t2_logos.py](tools/generate_yearly_t1t2_logos.py)、`assets/tournaments_png/`）：
+  - 排查全部 T1/T2 赛事图标，对 **26 组**原图带固定年份的赛事生成 **2020–2036 逐年独立版（17 张）+ 无年份兜底版（1 张）**，共 **468 张** 512×512 RGBA 透明 PNG，涵盖：`IEM Cologne`（移除误标 `MAJOR`）、`Intel Extreme Masters Cologne`、`IEM Dallas`、`BLAST Open Lisbon/Rotterdam/Fall`、`BLAST Rivals/Fall`、`PGL Cluj-Napoca`、`PGL Bucharest`、`PGL Astana`、`PGL Belgrade`、`CS Asia Championships`、`Thunderpick World Championship`、`ELEAGUE Premier`、`Journey Spring`、`Elisa Masters Espoo`、`YaLLa Compass`、`Skyesports Championship`、`IESF World Esports Championship`、`iBUYPOWER Masters`、`Toyota Master Bangkok`、`WCA`、`WePlay Academy League`、`Malta Vibes`、`MESA Pro Series`，全部完成可视化预览抽检与边缘精修。
+- **全级别赛事通用年份自动匹配**（[ClubAndTourneyPlugin.cs](src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)、[t1_pool.json](config/t1_pool.json)）：
+  - 将原先仅限 `Major` 的年份匹配逻辑泛化为通用 `StripTrailingYearSuffix` + `ResolveYearlyCustomKey`，同时覆盖赛事总览/首页/赛程（`ResolveBestLogoKeyForTournament`）、奖杯陈列室 3D 墙面与侧栏（`ResolveBestLogoKeyForTrophyEntry`）以及年度轮换分配（`ApplyPlanToTournamentList`）；新增 `_missingTourneyLogos` 负缓存避免无年份变体图标重复扫盘；修正 `t1_iem_cologne` 的 `LogoKey` 为 `IEM Cologne`（并自动兼容旧存档内非 Major 却沿用 `IEM Cologne Major` 的条目）。
+- **编译与三端同步**：`EM.ClubAndTourneySuite` `Release` 编译 `0` 警告 `0` 错误，已将全部 955 张赛事 PNG、`t1_pool.json` 与 `EM.ClubAndTourneySuite.dll` 同步至 `CustomAssets\Tournaments\`、`Release\` 整合包与游戏插件目录，三端 DLL SHA-256 一致（`7666AE73ABD85B72...`）。
