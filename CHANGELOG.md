@@ -370,3 +370,10 @@
 - **资深专业记者素养铁律（反业余考据）**（[AiEcosystemEngine.cs](src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)、[SpecialPressModule.cs](src/EM.MatchCenterAndLife/SpecialPressModule.cs)、[PressConferenceModule.cs](src/EM.MatchCenterAndLife/PressConferenceModule.cs)）：
   - 在发布会全局系统提示词、赛前/赛后 AI 记者提问与特别发布会提问/裁决提示词中统一加入专业素养约束：严禁在简报未穷尽某项历史年份细节时像业余记者一样反问“是哪一届 Major / 哪个榜单”或杜撰“社区开始考据真伪”来挑刺，改为得体承接背景并将报道与追问聚焦于战术适配、当前状态、位置竞争与梯队规划。
 - **编译与三端同步**：`EM.MatchCenterAndLife` `Release` 编译 `0` 警告 `0` 错误，已同步更新 `Release\` 与游戏插件目录，三端 SHA-256 一致（`81472A1FC964D267...`）。
+
+### 补充修复（2026-12-07 — 修复奖杯陈列室 3D 墙面与侧栏未匹配对应年份 Major 图标）
+
+- **奖杯陈列室按年份精准加载 Major 图标**（[ClubAndTourneyPlugin.cs](src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)）：
+  - 查明奖杯陈列室右侧详情直接调用 `ImageLoader.InitTournamentByLogoKey(entry.LogoKey)`，而 3D 墙面徽标直接调用 `TrophyRoomStage.TournamentLogo(entry.LogoKey)`，此前均绕过了按 `DataTournament.Id` 解析年份图标的钩子，导致 2030 年科隆 Major 仍显示原版 `COLOGNE MAJOR 2026`。
+  - 新增 `TrophyRoomData.Collect` Postfix（对 `Featured` / `Minor` 全部奖杯条目按城市与完赛年份重写 `entry.LogoKey` 为 `major_<city>_<year>`，超出 2020–2036 自动回退无年份 `major_<city>`）及 `TrophyRoomStage.TournamentLogo` Prefix（直接向 3D 墙面返回自定义年份/兜底 Sprite）。
+- **编译与三端同步**：`EM.ClubAndTourneySuite` `Release` 编译 `0` 警告 `0` 错误，已同步更新 `Release\` 与游戏插件目录，三端 SHA-256 一致（`22F1254F748AAC43...`）。

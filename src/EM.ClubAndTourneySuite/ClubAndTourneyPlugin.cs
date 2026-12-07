@@ -1280,6 +1280,15 @@ namespace EM.ClubAndTourneySuite
                 if (loadTourney != null)
                     harmony.Patch(loadTourney, prefix: new HarmonyMethod(typeof(DynamicTournamentModule), nameof(OnLoadTournamentLogoPrefix)));
 
+                // Trophy Room: resolve per-year Major logo keys on collected entries and serve custom sprites to the 3D wall decal.
+                var trophyCollect = AccessTools.Method(typeof(TrophyRoomData), nameof(TrophyRoomData.Collect), new[] { typeof(string) });
+                if (trophyCollect != null)
+                    harmony.Patch(trophyCollect, postfix: new HarmonyMethod(typeof(DynamicTournamentModule), nameof(OnTrophyRoomCollectPostfix)));
+
+                var stageLogo = AccessTools.Method(typeof(TrophyRoomStage), nameof(TrophyRoomStage.TournamentLogo), new[] { typeof(string) });
+                if (stageLogo != null)
+                    harmony.Patch(stageLogo, prefix: new HarmonyMethod(typeof(DynamicTournamentModule), nameof(OnTrophyStageTournamentLogoPrefix)));
+
                 var rowInit = AccessTools.Method(typeof(TournamentsRow), nameof(TournamentsRow.Init));
                 if (rowInit != null)
                     harmony.Patch(rowInit, postfix: new HarmonyMethod(typeof(DynamicTournamentModule), nameof(OnTournamentsRowInit)));
@@ -1747,6 +1756,106 @@ namespace EM.ClubAndTourneySuite
                 }
             }
             catch { }
+        }
+
+        private static bool OnTrophyStageTournamentLogoPrefix(string logoKey, ref Sprite __result)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(logoKey) && TryGetCustomTourneySprite(logoKey, out var sp))
+                {
+                    __result = sp;
+                    return false;
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        private static void OnTrophyRoomCollectPostfix(TrophyRoomShelves __result)
+        {
+            if (__result == null) return;
+            try
+            {
+                PatchTrophyEntryList(__result.Featured);
+                PatchTrophyEntryList(__result.Minor);
+            }
+            catch { }
+        }
+
+        private static void PatchTrophyEntryList(Il2CppSystem.Collections.Generic.List<TrophyRoomEntry> list)
+        {
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var entry = list.get_Item(i);
+                if (entry == null) continue;
+                string best = ResolveBestLogoKeyForTrophyEntry(entry);
+                if (!string.IsNullOrEmpty(best) && !string.Equals(entry.LogoKey, best, StringComparison.Ordinal))
+                    entry.LogoKey = best;
+            }
+        }
+
+        private static string ResolveBestLogoKeyForTrophyEntry(TrophyRoomEntry entry)
+        {
+            if (entry == null) return null;
+            try
+            {
+                bool isMajor = entry.Tier == TournamentType.Major ||
+                               (!string.IsNullOrEmpty(entry.LogoKey) && entry.LogoKey.StartsWith("major_", StringComparison.OrdinalIgnoreCase));
+                if (isMajor)
+                {
+                    string baseKey = (!string.IsNullOrEmpty(entry.LogoKey) && entry.LogoKey.StartsWith("major_", StringComparison.OrdinalIgnoreCase))
+                        ? StripMajorYearSuffix(entry.LogoKey)
+                        : ResolveMajorCityLogoKey(entry.City, entry.TournamentName);
+
+                    if (string.IsNullOrEmpty(baseKey) && !string.IsNullOrEmpty(entry.TournamentId))
+                    {
+                        var t = DataTournaments.Get(entry.TournamentId);
+                        if (t != null)
+                            baseKey = (!string.IsNullOrEmpty(t.LogoKey) && t.LogoKey.StartsWith("major_", StringComparison.OrdinalIgnoreCase))
+                                ? StripMajorYearSuffix(t.LogoKey)
+                                : ResolveMajorCityLogoKey(t.City, t.Name);
+                    }
+
+                    if (!string.IsNullOrEmpty(baseKey))
+                    {
+                        int yr = 0;
+                        try
+                        {
+                            if (entry.DateEnd.Year >= 2000 && entry.DateEnd.Year <= 2100)
+                                yr = entry.DateEnd.Year;
+                        }
+                        catch { }
+                        if (yr == 0 && !string.IsNullOrEmpty(entry.TournamentId))
+                            yr = ExtractTournamentYear(DataTournaments.Get(entry.TournamentId));
+                        if (yr == 0 && !string.IsNullOrEmpty(entry.TournamentName))
+                        {
+                            var m = System.Text.RegularExpressions.Regex.Match(entry.TournamentName, @"\b(20\d{2})\b");
+                            if (m.Success && int.TryParse(m.Groups[1].Value, out int parsed))
+                                yr = parsed;
+                        }
+
+                        if (yr >= 2000 && yr <= 2100)
+                        {
+                            string yearKey = $"{baseKey}_{yr}";
+                            if (TryGetCustomTourneySprite(yearKey, out _))
+                                return yearKey;
+                        }
+                        if (TryGetCustomTourneySprite(baseKey, out _))
+                            return baseKey;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(entry.TournamentId))
+                {
+                    string byId = ResolveBestLogoKeyForTournament(entry.TournamentId, entry.LogoKey);
+                    if (!string.IsNullOrEmpty(byId))
+                        return byId;
+                }
+            }
+            catch { }
+            return entry.LogoKey;
         }
 
         private static bool OnLoadTournamentLogoPrefix(ImageLoader __instance, string overrideKey, string resourceKey)
