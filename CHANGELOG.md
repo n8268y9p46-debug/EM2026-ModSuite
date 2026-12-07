@@ -385,3 +385,10 @@
 - **全级别赛事通用年份自动匹配**（[ClubAndTourneyPlugin.cs](src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)、[t1_pool.json](config/t1_pool.json)）：
   - 将原先仅限 `Major` 的年份匹配逻辑泛化为通用 `StripTrailingYearSuffix` + `ResolveYearlyCustomKey`，同时覆盖赛事总览/首页/赛程（`ResolveBestLogoKeyForTournament`）、奖杯陈列室 3D 墙面与侧栏（`ResolveBestLogoKeyForTrophyEntry`）以及年度轮换分配（`ApplyPlanToTournamentList`）；新增 `_missingTourneyLogos` 负缓存避免无年份变体图标重复扫盘；修正 `t1_iem_cologne` 的 `LogoKey` 为 `IEM Cologne`（并自动兼容旧存档内非 Major 却沿用 `IEM Cologne Major` 的条目）。
 - **编译与三端同步**：`EM.ClubAndTourneySuite` `Release` 编译 `0` 警告 `0` 错误，已将全部 955 张赛事 PNG、`t1_pool.json` 与 `EM.ClubAndTourneySuite.dll` 同步至 `CustomAssets\Tournaments\`、`Release\` 整合包与游戏插件目录，三端 DLL SHA-256 一致（`7666AE73ABD85B72...`）。
+
+### 补充更新（2026-12-07 — 补全 2013–2019 历史全部 12 届真实 Major 当年官方图标）
+
+- **全历史 25 届 CS:GO / CS2 Major 当年真实图标全覆盖**（`assets/tournaments_png/`）：
+  - 补齐 2013–2019 历史举办过的 12 届真实 Major 当年官方图标（512×512 RGBA 透明 PNG）：`major_jonkoping_2013`（DreamHack Winter 2013）、`major_jonkoping_2014`（DreamHack Winter 2014）、`major_katowice_2014`（EMS One Katowice 2014）、`major_katowice_2015`（ESL One Katowice 2015）、`major_katowice_2019`（IEM Katowice Major 2019）、`major_cologne_2014`（ESL One Cologne 2014）、`major_cologne_2015`（ESL One Cologne 2015）、`major_cologne_2016`（ESL One Cologne 2016）、`major_columbus_2016`（MLG Columbus 2016）、`major_atlanta_2017`（ELEAGUE Atlanta 2017）、`major_krakow_2017`（PGL Kraków 2017）、`major_boston_2018`（ELEAGUE Boston 2018）。
+  - 连同已有 `cluj-napoca_2015` / `london_2018` / `berlin_2019` 与 2021–2026 全部 10 届 Major，历史上真实举办过的年份一律精确展示当年真实官方图标，其余年份自动使用 2020–2036 通用改年份图标或无年份兜底图标。
+  - 已同步至 `CustomAssets\Tournaments\` 与 `Release\` 整合包目录。
