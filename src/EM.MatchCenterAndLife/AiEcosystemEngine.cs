@@ -365,7 +365,127 @@ namespace EM.MatchCenterAndLife
             return "体能偏疲惫";
         }
 
-        public static string FormatPlayerFactLine(DataPlayer p, bool? isStarterOverride = null)
+        public static string FormatTeamChampionships(string teamId)
+        {
+            if (string.IsNullOrWhiteSpace(teamId)) return "";
+            try
+            {
+                var shelves = TrophyRoomData.Collect(teamId);
+                if (shelves == null || shelves.IsEmpty) return "";
+
+                var titles = new List<(DateTime date, string label)>();
+                void CollectFrom(Il2CppSystem.Collections.Generic.List<TrophyRoomEntry> list)
+                {
+                    if (list == null) return;
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        var e = list.get_Item(i);
+                        if (e == null || e.Place != 1) continue;
+                        string name = !string.IsNullOrWhiteSpace(e.TournamentName) ? e.TournamentName.Trim() : "职业赛事";
+                        int yr = e.DateEnd.Year >= 2000 ? e.DateEnd.Year : 0;
+                        var dt = yr >= 2000
+                            ? new DateTime(yr, Math.Clamp(e.DateEnd.Month, 1, 12), Math.Clamp(e.DateEnd.Day, 1, 28))
+                            : DateTime.MinValue;
+                        string tierStr = "";
+                        try
+                        {
+                            string t = e.Tier.ToString();
+                            if (!string.IsNullOrWhiteSpace(t)) tierStr = $"[{t}]";
+                        }
+                        catch { }
+                        string lbl = yr >= 2000 ? $"{yr} {name}{tierStr}" : $"{name}{tierStr}";
+                        titles.Add((dt, lbl));
+                    }
+                }
+
+                CollectFrom(shelves.Featured);
+                CollectFrom(shelves.Minor);
+                if (titles.Count == 0) return "";
+
+                titles.Sort((a, b) => b.date.CompareTo(a.date));
+                var labels = new List<string>(titles.Count);
+                for (int i = 0; i < titles.Count; i++)
+                    labels.Add(titles[i].label);
+
+                return $"共 {titles.Count} 冠（{string.Join("、", labels)}）";
+            }
+            catch { return ""; }
+        }
+
+        public static string FormatPlayerHonours(DataPlayer p, bool fullForFocus = false)
+        {
+            if (p == null) return "";
+            try
+            {
+                if (string.IsNullOrEmpty(p.Id)) return "";
+                var entries = PlayerHonoursBuilder.Build(p.Id);
+                if (entries == null || entries.Count == 0) return "";
+
+                int curYear = LifeStateStore.GetGameDate().Year;
+                var topList = new List<string>();
+                var majorList = new List<string>();
+                var recentMvps = new List<string>();
+                int totalMvpCount = 0;
+
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    var e = entries.get_Item(i);
+                    if (e == null) continue;
+                    switch (e.Kind)
+                    {
+                        case PlayerHonourKind.TopOfYear:
+                            if (e.Place > 0)
+                                topList.Add(e.Year >= 2000 ? $"{e.Year}年度TOP{e.Place}" : $"年度TOP{e.Place}");
+                            break;
+
+                        case PlayerHonourKind.MajorTitle:
+                            if (fullForFocus)
+                            {
+                                string mName = !string.IsNullOrWhiteSpace(e.TournamentName) ? e.TournamentName : "Major";
+                                majorList.Add(e.Year >= 2000 ? $"{e.Year} {mName}" : mName);
+                            }
+                            break;
+
+                        case PlayerHonourKind.TournamentMvp:
+                            totalMvpCount++;
+                            bool isRecent = e.Year <= 0 || e.Year >= curYear - 1;
+                            if (isRecent && recentMvps.Count < (fullForFocus ? 5 : 3))
+                            {
+                                var mvpNames = e.MvpTournamentNames?.TryCast<Il2CppSystem.Collections.Generic.List<string>>();
+                                if (mvpNames != null && mvpNames.Count > 0)
+                                {
+                                    for (int j = 0; j < mvpNames.Count && recentMvps.Count < (fullForFocus ? 5 : 3); j++)
+                                    {
+                                        string mn = mvpNames.get_Item(j);
+                                        if (!string.IsNullOrWhiteSpace(mn))
+                                            recentMvps.Add(e.Year >= 2000 ? $"{e.Year} {mn}" : mn);
+                                    }
+                                }
+                                else if (!string.IsNullOrWhiteSpace(e.TournamentName))
+                                {
+                                    recentMvps.Add(e.Year >= 2000 ? $"{e.Year} {e.TournamentName}" : e.TournamentName);
+                                }
+                            }
+                            break;
+                    }
+                }
+
+                var parts = new List<string>();
+                if (topList.Count > 0)
+                    parts.Add(string.Join("/", topList));
+                if (majorList.Count > 0)
+                    parts.Add("Major冠军:" + string.Join("/", majorList));
+                if (recentMvps.Count > 0)
+                    parts.Add("近期赛事MVP:" + string.Join("/", recentMvps));
+                else if (fullForFocus && totalMvpCount > 0)
+                    parts.Add($"生涯赛事MVP×{totalMvpCount}");
+
+                return parts.Count > 0 ? string.Join(" | ", parts) : "";
+            }
+            catch { return ""; }
+        }
+
+        public static string FormatPlayerFactLine(DataPlayer p, bool? isStarterOverride = null, bool includeHonours = true)
         {
             if (p == null) return "";
             float morale = 10f, fitness = 10f;
@@ -476,7 +596,15 @@ namespace EM.MatchCenterAndLife
             string moraleTier = DescribeMoraleTier(morale);
             string fitnessTier = DescribeFitnessTier(fitness);
 
-            return $"{p.Nick}[{rosterPos}{rolePart}, {age}岁]: 实力定位={skillTier}, {formTier}, {moraleTier}, {fitnessTier}, 薪资 ${salary:N0}, 参考身价 ${cost:N0}{contractPart}{flagPart}";
+            string honourPart = "";
+            if (includeHonours)
+            {
+                string h = FormatPlayerHonours(p, fullForFocus: false);
+                if (!string.IsNullOrEmpty(h))
+                    honourPart = $", 个人荣誉=[{h}]";
+            }
+
+            return $"{p.Nick}[{rosterPos}{rolePart}, {age}岁]: 实力定位={skillTier}, {formTier}, {moraleTier}, {fitnessTier}, 薪资 ${salary:N0}, 参考身价 ${cost:N0}{contractPart}{honourPart}{flagPart}";
         }
 
         internal sealed class MatchRoundAnalysis
@@ -933,8 +1061,14 @@ namespace EM.MatchCenterAndLife
                 if (focusPlayer != null)
                 {
                     bool isStarter = starterSet.Count > 0 && starterSet.Contains(focusPlayer.Id ?? "");
-                    sb.AppendLine("当前焦点选手（我方队员）: " + FormatPlayerFactLine(focusPlayer, starterSet.Count > 0 ? isStarter : (bool?)null));
+                    string focusHonours = FormatPlayerHonours(focusPlayer, fullForFocus: true);
+                    string focusHonourSuffix = string.IsNullOrEmpty(focusHonours) ? "" : $" | 个人荣誉档案=[{focusHonours}]";
+                    sb.AppendLine("当前焦点选手（我方队员）: " + FormatPlayerFactLine(focusPlayer, starterSet.Count > 0 ? isStarter : (bool?)null, includeHonours: false) + focusHonourSuffix);
                 }
+
+                string mainChamps = FormatTeamChampionships(myId);
+                if (!string.IsNullOrEmpty(mainChamps))
+                    sb.AppendLine($"我方一线队历史冠军荣誉: {mainChamps}");
 
                 var acadTeam = FindUserAcademyTeam();
                 if (acadTeam != null)
@@ -949,13 +1083,20 @@ namespace EM.MatchCenterAndLife
                             {
                                 var ap = DataPlayers.Get(acadTeam.FullSquad.get_Item(i));
                                 if (ap != null && !string.IsNullOrWhiteSpace(ap.Nick))
-                                    acadNicks.Add($"{ap.Nick}({ap.Age}岁)");
+                                {
+                                    string apHon = FormatPlayerHonours(ap, fullForFocus: false);
+                                    acadNicks.Add(string.IsNullOrEmpty(apHon) ? $"{ap.Nick}({ap.Age}岁)" : $"{ap.Nick}({ap.Age}岁,{apHon})");
+                                }
                             }
                         }
                     }
                     catch { }
                     string rosterStr = acadNicks.Count > 0 ? string.Join("、", acadNicks) : "暂无登记队员";
                     sb.AppendLine($"我方青训队（青年队）: {acadTeam.Name} | VRS 世界排名 #{acadRank} ({acadErs:0}分)（共 {acadNicks.Count} 人：{rosterStr}；符合年龄的成年队选手可下放至青训队，青训队员也可提拔上一线队）");
+
+                    string acadChamps = FormatTeamChampionships(acadTeam.Id);
+                    if (!string.IsNullOrEmpty(acadChamps))
+                        sb.AppendLine($"青训队历史冠军荣誉: {acadChamps}");
 
                     var acadLastMatch = FindLastFinishedTeamMatch(acadTeam.Id, maxDaysAgo: 7);
                     if (acadLastMatch != null)

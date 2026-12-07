@@ -354,3 +354,11 @@
   - **新增「青训赛后发布会」**：新增 `AiEcosystemEngine.FindLastFinishedTeamMatch(teamId, maxDaysAgo)` 与 `SpecialPressModule.BeginAcademyPostMatch(acadTeam, acadMatch)`，支持专门就青训队刚打完的正式比赛召开多轮 AI 赛后特别发布会。
   - **无青训队零占位**：将青训发布栏严格限定为**仅在本档实际已组建青训队（`FindUserAcademyTeam() != null`）时才渲染**（`青训赛后发布会` 亦仅在青训队近 7 天有完赛正赛时显示）；未创建青训队的存档完全不显示任何青训按钮、不占用一像素空间。
 - **构建与三方同步**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏插件目录及 `Release` 发布包，三方 SHA-256 一致（`67F064E4FEED0F25...`）。
+
+
+## 2026-12-07（AI 上下文按需注入全队/青训所有冠军荣誉、选手年度 TOP 与近期赛事 MVP）
+
+- **`EM.MatchCenterAndLife`（[AiEcosystemEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)）**：
+  - 新增 `FormatTeamChampionships(teamId)`（直读原版 `TrophyRoomData.Collect` 全部 `Place == 1` 奖杯，按时间倒序汇总年份、赛事名与级别），在 `BuildLiveClubContextSnapshot` 中分别按需注入**一线队全部历史冠军**与**青训队全部历史冠军**（无冠军时不占任何字符）。
+  - 新增 `FormatPlayerHonours(player, fullForFocus)`（直读原版 `PlayerHonoursBuilder.Build(player.Id)`），精准提取选手全部**年度 TOP**（`PlayerHonourKind.TopOfYear`，如 `2026年度TOP1`）、**近期赛事 MVP**（近两年内最多 3–5 项 `TournamentMvp`）及焦点选手的 **Major 冠军**，按需附着在一线队/青训队名单行与闭门会议/直播焦点选手行上（无荣誉选手零 Token 占用）。
+- **构建状态**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误（SHA-256：`66283318B0EDCDF6...`），已同步更新 `Release` 发布包（检测到游戏运行中，待关闭游戏后同步至游戏目录）。
