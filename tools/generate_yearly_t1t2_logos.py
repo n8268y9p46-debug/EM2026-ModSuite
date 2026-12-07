@@ -193,28 +193,95 @@ def gen_pgl_cluj(reg):
     save_set("PGL Cluj-Napoca", yl, yearly, reg)
 
 
+def _build_pgl_stacked_digits(orig: Image.Image, box_rect, top_d1_box, top_d2_box, bot_d1_box, bot_d2_box,
+                              bg_rgba, fg_rgba, fold_polygon, corner_overlay: Image.Image, yr: int) -> Image.Image:
+    """Pixel-exact PGL Bucharest / Belgrade stacked 20/XX badge builder:
+    - Preserves outer border, top '20', and bottom-right folded page corner 100% intact.
+    - For 2025 returns untouched original.
+    - Reuses native '2' and '0' glyphs directly from top row for identical stroke & color.
+    - Renders other digits with Bahnschrift condensed bold matched to exact glyph height/width/color.
+    - Composites the original folded page corner cleanly on top.
+    """
+    if yr == 2025:
+        return orig.copy()
+
+    im = orig.copy()
+    # Fill ONLY the bottom digit interior (inside box_rect) with exact badge background
+    clear_rect(im, box_rect, fill=bg_rgba)
+
+    # Extract exact native '2' and '0' glyphs from top row
+    native_2 = orig.crop(top_d1_box)
+    native_0 = orig.crop(top_d2_box)
+
+    yy = str(yr)[2:]
+    d1, d2 = yy[0], yy[1]
+
+    def draw_digit(ch: str, target_box):
+        tx0, ty0, tx1, ty1 = target_box
+        tw, th = tx1 - tx0, ty1 - ty0
+        if ch == "2":
+            g = native_2.resize((tw, th), Image.Resampling.LANCZOS)
+            im.paste(g, (tx0, ty0))
+        elif ch == "0":
+            g = native_0.resize((tw, th), Image.Resampling.LANCZOS)
+            im.paste(g, (tx0, ty0))
+        else:
+            # Render condensed digit matching PGL tall geometric style (Bahnschrift Condensed Bold)
+            # Use tight render and stretch to exact native glyph bounding box
+            fg = render_text_tight(ch, ["bahnschrift.ttf", "arialbd.ttf", "impact.ttf"], fg_rgba, target_h=th * 2, x_scale=1.0,
+                                   stroke_w=3, stroke_fill=fg_rgba)
+            # Resize directly to exact native digit (tw, th) so height, width, alignment match 20 identically
+            fg = fg.resize((tw, th), Image.Resampling.LANCZOS)
+            im.alpha_composite(fg, (tx0, ty0))
+
+    draw_digit(d1, bot_d1_box)
+    draw_digit(d2, bot_d2_box)
+
+    # Mask out anything below the diagonal fold line with bg/transparent, then paste original folded corner on top!
+    if fold_polygon is not None and corner_overlay is not None:
+        mask = Image.new("L", im.size, 0)
+        ImageDraw.Draw(mask).polygon(fold_polygon, fill=255)
+        im.paste(corner_overlay, (0, 0), mask)
+
+    return im
+
+
 def gen_pgl_bucharest(reg):
     orig = load_bak("PGL Bucharest")
-    # Stacked 20 (y=282..348) / 25 (y=351..418) at x=436..488
-    white = sample_median_rgba(orig, (438, 286, 484, 344))
+    # Exact 512-space coordinates measured from 4x zoom (offset x=420, y=270):
+    # Dark charcoal interior: RGB(35, 31, 32, 255)
+    # Bright ice-white digits: RGB(216, 236, 236, 255)
+    bg_dark = sample_median_rgba(orig, (430, 310, 435, 345), min_alpha=240)
+    arr = np.array(orig.crop((435, 294, 480, 355)))
+    bright = arr[(arr[:, :, 3] > 220) & (arr[:, :, :3].mean(axis=2) > 160)]
+    fg_ice = tuple(int(v) for v in np.median(bright, axis=0)) if len(bright) else (216, 236, 236, 255)
 
-    # Yearless: remove right 20/25 column and slightly recenter bottom BUCHAREST block
+    # Yearless: remove right 20/25 badge cleanly and center orange BUCHAREST block
     yl = orig.copy()
-    clear_rect(yl, (434, 272, 492, 430))
-    # Crop orange BUCHAREST block (24..433, 274..426) and center horizontally
-    buch_crop = yl.crop((24, 274, 433, 426))
-    clear_rect(yl, (20, 272, 440, 430))
+    clear_rect(yl, (428, 272, 494, 430))
+    buch_crop = yl.crop((24, 274, 428, 426))
+    clear_rect(yl, (20, 272, 435, 430))
     yl.alpha_composite(buch_crop, ((512 - buch_crop.width) // 2, 274))
 
+    # Native top '2' (436..457, 296..356), top '0' (459..479, 296..356)
+    # Bottom row '2' (436..457, 358..418), bottom '5' (459..479, 358..418)
+    # Folded white corner polygon (lower-right triangle + diagonal cut, preserves border & white triangle 100%)
+    fold_poly = [(442, 426), (489, 381), (492, 428)]
     yearly = {}
     for yr in YEARS:
-        im = orig.copy()
-        # Keep top "20" intact, clear bottom "25" (x=434..490, y=351..422)
-        clear_rect(im, (434, 351, 492, 424))
-        yy = str(yr)[2:]
-        fg = render_text_tight(yy, FONT_IMPACT, white, target_h=62, x_scale=0.68, tracking=4)
-        fit_and_paste(im, fg, (436, 353, 486, 418))
-        yearly[yr] = im
+        yearly[yr] = _build_pgl_stacked_digits(
+            orig=orig,
+            box_rect=(433, 357, 484, 422),
+            top_d1_box=(436, 296, 457, 356),
+            top_d2_box=(459, 296, 479, 356),
+            bot_d1_box=(436, 358, 457, 418),
+            bot_d2_box=(459, 358, 479, 418),
+            bg_rgba=bg_dark,
+            fg_rgba=fg_ice,
+            fold_polygon=fold_poly,
+            corner_overlay=orig,
+            yr=yr,
+        )
     save_set("PGL Bucharest", yl, yearly, reg)
 
 
@@ -254,25 +321,34 @@ def gen_pgl_astana(reg):
 
 def gen_pgl_belgrade(reg):
     orig = load_bak("PGL Belgrade")
-    # Red box at x=440..488, y=284..398 with stacked 20/25 in gold/beige
-    red = sample_median_rgba(orig, (442, 286, 486, 396), min_alpha=220)
-    # Sample beige from BELGRADE letters
-    beige = sample_median_rgba(orig, (260, 300, 340, 380), min_alpha=220)
+    # Gold/beige tag at x=443..488, y=284..398 with crimson red stacked 20/25 + red folded corner
+    bg_beige = sample_median_rgba(orig, (445, 310, 449, 340), min_alpha=240)
+    arr = np.array(orig.crop((448, 288, 483, 336)))
+    reds = arr[(arr[:, :, 3] > 220) & (arr[:, :, 0] > 180) & (arr[:, :, 1] < 80)]
+    fg_red = tuple(int(v) for v in np.median(reds, axis=0)) if len(reds) else (216, 30, 43, 255)
 
     yl = orig.copy()
-    clear_rect(yl, (438, 280, 492, 404))
+    clear_rect(yl, (441, 280, 492, 404))
 
-    box_base = orig.copy()
-    # Keep top 20 (y=288..336), clear bottom 25 inside red box (x=444..484, y=340..392)
-    clear_rect(box_base, (444, 340, 484, 392), fill=red)
-
+    # Native top '2' (449..465, 288..335), top '0' (466..482, 288..335)
+    # Bottom row '2' (449..465, 337..384), bottom '5' (466..482, 337..384)
+    # Folded red corner polygon at lower-right (covers full red triangle cleanly)
+    fold_poly = [(447, 391), (488, 349), (492, 396)]
     yearly = {}
     for yr in YEARS:
-        im = box_base.copy()
-        yy = str(yr)[2:]
-        fg = render_text_tight(yy, FONT_IMPACT, beige, target_h=44, x_scale=0.68, tracking=2)
-        fit_and_paste(im, fg, (444, 341, 484, 390))
-        yearly[yr] = im
+        yearly[yr] = _build_pgl_stacked_digits(
+            orig=orig,
+            box_rect=(447, 335, 485, 385),
+            top_d1_box=(449, 288, 465, 335),
+            top_d2_box=(466, 288, 482, 335),
+            bot_d1_box=(449, 337, 465, 383),
+            bot_d2_box=(466, 337, 482, 383),
+            bg_rgba=bg_beige,
+            fg_rgba=fg_red,
+            fold_polygon=fold_poly,
+            corner_overlay=orig,
+            yr=yr,
+        )
     save_set("PGL Belgrade", yl, yearly, reg)
 
 

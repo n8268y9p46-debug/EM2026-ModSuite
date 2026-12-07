@@ -392,3 +392,10 @@
   - 补齐 2013–2019 历史举办过的 12 届真实 Major 当年官方图标（512×512 RGBA 透明 PNG）：`major_jonkoping_2013`（DreamHack Winter 2013）、`major_jonkoping_2014`（DreamHack Winter 2014）、`major_katowice_2014`（EMS One Katowice 2014）、`major_katowice_2015`（ESL One Katowice 2015）、`major_katowice_2019`（IEM Katowice Major 2019）、`major_cologne_2014`（ESL One Cologne 2014）、`major_cologne_2015`（ESL One Cologne 2015）、`major_cologne_2016`（ESL One Cologne 2016）、`major_columbus_2016`（MLG Columbus 2016）、`major_atlanta_2017`（ELEAGUE Atlanta 2017）、`major_krakow_2017`（PGL Kraków 2017）、`major_boston_2018`（ELEAGUE Boston 2018）。
   - 连同已有 `cluj-napoca_2015` / `london_2018` / `berlin_2019` 与 2021–2026 全部 10 届 Major，历史上真实举办过的年份一律精确展示当年真实官方图标，其余年份自动使用 2020–2036 通用改年份图标或无年份兜底图标。
   - 已同步至 `CustomAssets\Tournaments\` 与 `Release\` 整合包目录。
+
+### 补充修复（2026-12-07 — 重制 `PGL Bucharest` 与 `PGL Belgrade` 叠排年份角标，还原原版边框、字色与右下折角）
+
+- 修复 [generate_yearly_t1t2_logos.py](tools/generate_yearly_t1t2_logos.py) 中 `PGL Bucharest` 与 `PGL Belgrade` 叠排年份角标发灰、外框与右下折角被裁切的问题：
+  - 改为仅重填角标内部底色（布加勒斯特深炭灰 `#231F20` + 亮冰白字 `#D8ECEC` + 橙色外框；贝尔格莱德金米色底 `#D8B06B` + 正红字 `#D81E2B`），保留 `2025` 原图不动；
+  - 直接复用原版上排 `2` 与 `0` 字形，其余数字加粗匹配原版笔画粗细与高度，并在最上层无损叠回原版右下角折页三角形。
+  - 已同步全部 36 张更新 PNG 至 `CustomAssets\Tournaments\` 与 `Release\` 整合包目录。
