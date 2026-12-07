@@ -345,3 +345,12 @@
   - **闭门会议支持青训队成员**：左侧球员列表在存在青训队时自动追加 `— 青训队 · {队名} —` 分组并展示所有青训队员（`[青训] 昵称 · 评分 · Form`）；`FormatPlayerFactLine` 同步识别青训归属（标注为 `青训队主力` / `青训队替补`），AI 球员将以青训队员真实身份围绕争取提拔、刚被下放的心态或梯队成长规划展开一对一谈心。
   - **独立「召开青训流动发布会」入口**：`TransferEventWatcher` 新增 `_recentAcademyEvents` 记录建队/下放/提拔动态；`SpecialPressModule` 新增 `BeginAcademyMovement()` 专门围绕青训建队、下放锻炼、提拔上一线队与梯队建设召开多轮特别发布会；`[新闻厅]` 顶栏在拥有青训队或近期青训变动时自动提供 `召开青训流动发布会` 按钮（若同时有待处理转会报价则并排显示 `转会发布会` 与 `青训发布会`）。
 - **构建与三方同步**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏插件目录及 `Release` 发布包，三方 SHA-256 一致（`C6E80E38B30EE4C5...`）。
+
+
+## 2026-12-07（AI 上下文接入青训队实时 VRS 排名与近期战绩 + 青训队赛后发布会 + 无青训队完全隐藏入口）
+
+- **`EM.MatchCenterAndLife`（[AiEcosystemEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)、[SpecialPressModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/SpecialPressModule.cs)、[ProLifeHubPanel.AiAndPressTabs.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.AiAndPressTabs.cs)）**：
+  - **青训队实时 VRS 排名与战绩注入**：`BuildLiveClubContextSnapshot` 与 `SpecialPressModule.BeginAcademyMovement` 自动注入青训队真实 VRS 世界排名、积分及近 7 天最近完赛正赛（含单图小分、局势定性与 MVP），杜绝 AI 质疑青训队“世界第一”等真实排名。
+  - **新增「青训赛后发布会」**：新增 `AiEcosystemEngine.FindLastFinishedTeamMatch(teamId, maxDaysAgo)` 与 `SpecialPressModule.BeginAcademyPostMatch(acadTeam, acadMatch)`，支持专门就青训队刚打完的正式比赛召开多轮 AI 赛后特别发布会。
+  - **无青训队零占位**：将青训发布栏严格限定为**仅在本档实际已组建青训队（`FindUserAcademyTeam() != null`）时才渲染**（`青训赛后发布会` 亦仅在青训队近 7 天有完赛正赛时显示）；未创建青训队的存档完全不显示任何青训按钮、不占用一像素空间。
+- **构建与三方同步**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏插件目录及 `Release` 发布包，三方 SHA-256 一致（`67F064E4FEED0F25...`）。

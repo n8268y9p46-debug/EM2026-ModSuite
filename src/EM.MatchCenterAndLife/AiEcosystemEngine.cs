@@ -939,6 +939,7 @@ namespace EM.MatchCenterAndLife
                 var acadTeam = FindUserAcademyTeam();
                 if (acadTeam != null)
                 {
+                    int acadRank = GetUserVrsRank(acadTeam.Id, out float acadErs);
                     var acadNicks = new List<string>();
                     try
                     {
@@ -954,7 +955,22 @@ namespace EM.MatchCenterAndLife
                     }
                     catch { }
                     string rosterStr = acadNicks.Count > 0 ? string.Join("、", acadNicks) : "暂无登记队员";
-                    sb.AppendLine($"我方青训队（青年队）: {acadTeam.Name}（共 {acadNicks.Count} 人：{rosterStr}；符合年龄的成年队选手可下放至青训队，青训队员也可提拔上一线队）");
+                    sb.AppendLine($"我方青训队（青年队）: {acadTeam.Name} | VRS 世界排名 #{acadRank} ({acadErs:0}分)（共 {acadNicks.Count} 人：{rosterStr}；符合年龄的成年队选手可下放至青训队，青训队员也可提拔上一线队）");
+
+                    var acadLastMatch = FindLastFinishedTeamMatch(acadTeam.Id, maxDaysAgo: 7);
+                    if (acadLastMatch != null)
+                    {
+                        bool acadT1 = string.Equals(acadLastMatch.Team1Id, acadTeam.Id, StringComparison.OrdinalIgnoreCase);
+                        int aUs = acadT1 ? acadLastMatch.Team1Score : acadLastMatch.Team2Score;
+                        int aThem = acadT1 ? acadLastMatch.Team2Score : acadLastMatch.Team1Score;
+                        string oppId = acadT1 ? acadLastMatch.Team2Id : acadLastMatch.Team1Id;
+                        string oppName = !string.IsNullOrEmpty(oppId) ? (DataTeams.Get(oppId)?.Name ?? "对手") : "对手";
+                        string aTour = GetTourneyTag(acadLastMatch);
+                        string aRounds = FormatMatchScoreWithRounds(acadLastMatch, acadTeam.Id, includeVerdict: true);
+                        string aMvp = FormatMvpWithSide(acadLastMatch, acadTeam.Id);
+                        string aMvpPart = string.IsNullOrEmpty(aMvp) ? "" : $"，本场MVP: {aMvp}";
+                        sb.AppendLine($"青训队最近完赛正赛: {aTour} ({acadLastMatch.SeriesType}) | 我方青训队 {acadTeam.Name} {aUs}:{aThem} 对手 {oppName}（{(aUs >= aThem ? "青训队获胜" : "青训队落败")}{aRounds}{aMvpPart}）");
+                    }
                 }
                 else
                 {
@@ -1813,9 +1829,13 @@ namespace EM.MatchCenterAndLife
 
         public static DataMatch FindLastFinishedUserMatch(int maxDaysAgo = 3)
         {
+            return FindLastFinishedTeamMatch(GlobalValues.TeamId, maxDaysAgo);
+        }
+
+        public static DataMatch FindLastFinishedTeamMatch(string teamId, int maxDaysAgo = 3)
+        {
             try
             {
-                string teamId = GlobalValues.TeamId;
                 if (string.IsNullOrEmpty(teamId)) return null;
 
                 DateTime gameDate = LifeStateStore.GetGameDate();

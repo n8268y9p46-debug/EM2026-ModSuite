@@ -200,15 +200,11 @@ namespace EM.MatchCenterAndLife
             DataEmail pendingOfferEmail = null;
             bool hasPendingTransfer = !PressConferenceModule.OpenedFromPreMatchPopup &&
                                       aiOn && TransferEventWatcher.TryGetLatestPendingOfferEmail(out pendingOfferEmail);
-            bool hasAcademyPress = !PressConferenceModule.OpenedFromPreMatchPopup &&
-                                   (AiEcosystemEngine.FindUserAcademyTeam() != null || TransferEventWatcher.HasRecentAcademyEvent());
-            bool showBothSpecial = hasPendingTransfer && hasAcademyPress;
+            var acadTeam = !PressConferenceModule.OpenedFromPreMatchPopup ? AiEcosystemEngine.FindUserAcademyTeam() : null;
+            var acadLastMatch = acadTeam != null ? AiEcosystemEngine.FindLastFinishedTeamMatch(acadTeam.Id, maxDaysAgo: 7) : null;
 
-            float preEnd = showBothSpecial ? 0.30f : 0.35f;
-            float postEnd = showBothSpecial ? 0.60f : 0.70f;
-
-            // Phase toggle row
-            UiTheme.CreateButton("PhasePre", left.transform, "赛前新闻发布会", 12.5f,
+            // Phase toggle row (clean 3-column layout; zero academy clutter when no academy team exists!)
+            UiTheme.CreateButton("PhasePre", left.transform, "赛前新闻发布会", 13f,
                 _selectedPressPhase == PressPhase.PreMatch ? UiTheme.AccentIndigo : UiTheme.BgInset,
                 Color.white,
                 () =>
@@ -218,9 +214,9 @@ namespace EM.MatchCenterAndLife
                         _selectedPressPhase, PressConferenceModule.GetTargetMatch(_selectedPressPhase));
                     SelectTab(2);
                 },
-                new Vector2(0, 1), new Vector2(preEnd, 1), new Vector2(14, -46), new Vector2(-4, -12), pill: true);
+                new Vector2(0, 1), new Vector2(0.35f, 1), new Vector2(14, -46), new Vector2(-4, -12), pill: true);
 
-            UiTheme.CreateButton("PhasePost", left.transform, "赛后新闻发布会", 12.5f,
+            UiTheme.CreateButton("PhasePost", left.transform, "赛后新闻发布会", 13f,
                 _selectedPressPhase == PressPhase.PostMatch ? UiTheme.AccentIndigo : UiTheme.BgInset,
                 Color.white,
                 () =>
@@ -230,7 +226,7 @@ namespace EM.MatchCenterAndLife
                         _selectedPressPhase, PressConferenceModule.GetTargetMatch(_selectedPressPhase));
                     SelectTab(2);
                 },
-                new Vector2(preEnd, 1), new Vector2(postEnd, 1), new Vector2(4, -46), new Vector2(-4, -12), pill: true);
+                new Vector2(0.35f, 1), new Vector2(0.70f, 1), new Vector2(4, -46), new Vector2(-4, -12), pill: true);
 
             if (PressConferenceModule.OpenedFromPreMatchPopup && _selectedPressPhase == PressPhase.PreMatch)
             {
@@ -242,32 +238,6 @@ namespace EM.MatchCenterAndLife
                         NativeShellIntegration.ReturnToPreMatchPopup();
                     },
                     new Vector2(0.70f, 1), new Vector2(1, 1), new Vector2(4, -46), new Vector2(-14, -12), pill: true);
-            }
-            else if (showBothSpecial)
-            {
-                UiTheme.CreateButton("OpenSpecialPressBtn", left.transform, "转会发布会", 11.5f,
-                    UiTheme.AccentCyan, new Color(0.04f, 0.10f, 0.18f, 1f),
-                    () =>
-                    {
-                        if (!AiEcosystemEngine.CanUseAi(AiRole.PressConference, false) ||
-                            !TransferEventWatcher.HasPendingTransferAction(pendingOfferEmail))
-                        {
-                            SelectTab(2);
-                            return;
-                        }
-                        SpecialPressModule.Begin(TransferEventWatcher.SummarizeEmail(pendingOfferEmail), pendingOfferEmail, RefreshSpecialPressTab);
-                        SelectTab(2);
-                    },
-                    new Vector2(0.60f, 1), new Vector2(0.80f, 1), new Vector2(2, -46), new Vector2(-2, -12), pill: true);
-
-                UiTheme.CreateButton("OpenAcademyPressBtn", left.transform, "青训发布会", 11.5f,
-                    UiTheme.Gold, new Color(0.10f, 0.08f, 0.02f, 1f),
-                    () =>
-                    {
-                        SpecialPressModule.BeginAcademyMovement(RefreshSpecialPressTab);
-                        SelectTab(2);
-                    },
-                    new Vector2(0.80f, 1), new Vector2(1, 1), new Vector2(2, -46), new Vector2(-14, -12), pill: true);
             }
             else if (hasPendingTransfer)
             {
@@ -286,17 +256,6 @@ namespace EM.MatchCenterAndLife
                     },
                     new Vector2(0.70f, 1), new Vector2(1, 1), new Vector2(0, -46), new Vector2(-14, -12), pill: true);
             }
-            else if (hasAcademyPress)
-            {
-                UiTheme.CreateButton("OpenAcademyPressBtn", left.transform, "召开青训流动发布会", 12f,
-                    UiTheme.Gold, new Color(0.10f, 0.08f, 0.02f, 1f),
-                    () =>
-                    {
-                        SpecialPressModule.BeginAcademyMovement(RefreshSpecialPressTab);
-                        SelectTab(2);
-                    },
-                    new Vector2(0.70f, 1), new Vector2(1, 1), new Vector2(0, -46), new Vector2(-14, -12), pill: true);
-            }
             else
             {
                 UiTheme.CreateText("AiModeTag", left.transform,
@@ -305,9 +264,62 @@ namespace EM.MatchCenterAndLife
                     new Vector2(0.70f, 1), new Vector2(1, 1), new Vector2(0, -46), new Vector2(-14, -12));
             }
 
+            // Dedicated Academy press bar — ONLY rendered when the club actually has an Academy team!
+            float bodyTopOffset = 0f;
+            if (acadTeam != null)
+            {
+                bodyTopOffset = 36f;
+                int acadRank = AiEcosystemEngine.GetUserVrsRank(acadTeam.Id, out _);
+                var acadBar = UiTheme.CreatePanel("AcademyPressBar", left.transform, UiTheme.BgInset,
+                    new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -84), new Vector2(-14, -52), rounded: true);
+                UiTheme.AddBorderOutline(acadBar.gameObject, UiTheme.Gold, 0.7f);
+
+                bool hasAcadPost = acadLastMatch != null;
+                float lblEnd = hasAcadPost ? 0.44f : 0.66f;
+                UiTheme.CreateText("AcadBarLbl", acadBar.transform,
+                    $"青训队 · VRS #{acadRank}", 12f, UiTheme.Gold,
+                    TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
+                    new Vector2(0, 0), new Vector2(lblEnd, 1), new Vector2(10, 0), new Vector2(-4, 0));
+
+                if (hasAcadPost)
+                {
+                    UiTheme.CreateButton("OpenAcadPostBtn", acadBar.transform, "青训赛后发布会", 11.5f,
+                        UiTheme.AccentCyan, new Color(0.04f, 0.10f, 0.18f, 1f),
+                        () =>
+                        {
+                            SpecialPressModule.BeginAcademyPostMatch(acadTeam, acadLastMatch, RefreshSpecialPressTab);
+                            SelectTab(2);
+                        },
+                        new Vector2(0.44f, 0), new Vector2(0.72f, 1), new Vector2(3, 3), new Vector2(-3, -3), pill: true);
+
+                    UiTheme.CreateButton("OpenAcadMoveBtn", acadBar.transform, "青训流动发布会", 11.5f,
+                        UiTheme.Gold, new Color(0.10f, 0.08f, 0.02f, 1f),
+                        () =>
+                        {
+                            SpecialPressModule.BeginAcademyMovement(RefreshSpecialPressTab);
+                            SelectTab(2);
+                        },
+                        new Vector2(0.72f, 0), new Vector2(1f, 1), new Vector2(3, 3), new Vector2(-6, -3), pill: true);
+                }
+                else
+                {
+                    UiTheme.CreateButton("OpenAcadMoveBtn", acadBar.transform, "召开青训流动发布会", 11.5f,
+                        UiTheme.Gold, new Color(0.10f, 0.08f, 0.02f, 1f),
+                        () =>
+                        {
+                            SpecialPressModule.BeginAcademyMovement(RefreshSpecialPressTab);
+                            SelectTab(2);
+                        },
+                        new Vector2(0.66f, 0), new Vector2(1f, 1), new Vector2(3, 3), new Vector2(-6, -3), pill: true);
+                }
+            }
+
+            var leftBody = UiTheme.CreateRect("PressLeftBody", left.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0, -bodyTopOffset)).transform;
+
             if (!hasMatch)
             {
-                var emptyCard = UiTheme.CreatePanel("NoPressCard", left.transform, UiTheme.BgInset,
+                var emptyCard = UiTheme.CreatePanel("NoPressCard", leftBody, UiTheme.BgInset,
                     new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 16), new Vector2(-14, -58), rounded: true);
                 UiTheme.AddBorderOutline(emptyCard.gameObject, UiTheme.BorderSubtle);
 
@@ -334,7 +346,7 @@ namespace EM.MatchCenterAndLife
                 bool canAnswerCurrent = !PressConferenceModule.IsBusy && !allDone && !activeAnswered;
 
                 // Match context strip
-                var ctxBox = UiTheme.CreatePanel("MatchCtx", left.transform, UiTheme.BgInset,
+                var ctxBox = UiTheme.CreatePanel("MatchCtx", leftBody, UiTheme.BgInset,
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -104), new Vector2(-14, -54), rounded: true);
                 string progressTag = allDone
                     ? $"  <color=#2FD07C>[本场已全部作答 {answeredCount}/{PressConferenceModule.MaxQuestionsPerPhase}]</color>"
@@ -347,7 +359,7 @@ namespace EM.MatchCenterAndLife
                     new Vector2(0, 0), new Vector2(1, 1), new Vector2(12, 4), new Vector2(-12, -4));
 
                 // 3 Media Outlet Tabs (each question answerable once; 3 questions total per conference)
-                UiTheme.CreateText("QPickLbl", left.transform,
+                UiTheme.CreateText("QPickLbl", leftBody,
                     $"1. 选择举手提问的媒体记者（已答 {answeredCount}/{PressConferenceModule.MaxQuestionsPerPhase} 题，每题仅限回答一次）：",
                     13f, UiTheme.TextSecondary, TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -134), new Vector2(-14, -110));
@@ -366,14 +378,14 @@ namespace EM.MatchCenterAndLife
                         ? Color.white
                         : (qDone ? new Color(0.55f, 0.88f, 0.72f, 1f) : UiTheme.TextSecondary);
 
-                    UiTheme.CreateButton($"Outlet_{i}", left.transform, tabLabel, 12f, bgCol, txtCol,
+                    UiTheme.CreateButton($"Outlet_{i}", leftBody, tabLabel, 12f, bgCol, txtCol,
                         () => { _selectedPressQuestionIdx = idx; SelectTab(2); },
                         new Vector2(i * qw, 1), new Vector2((i + 1) * qw, 1),
                         new Vector2(i == 0 ? 14 : 4, -172), new Vector2(i == questions.Count - 1 ? -14 : -4, -138), pill: true);
                 }
 
                 // Active Journalist Question Box
-                var qCard = UiTheme.CreatePanel("QuestionCard", left.transform, new Color(0.095f, 0.110f, 0.340f, 0.98f),
+                var qCard = UiTheme.CreatePanel("QuestionCard", leftBody, new Color(0.095f, 0.110f, 0.340f, 0.98f),
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -284), new Vector2(-14, -178), rounded: true);
                 UiTheme.AddBorderOutline(qCard.gameObject, activeAnswered ? UiTheme.WinPill : UiTheme.AccentCyan, 1.1f);
                 string reporterTitle = string.IsNullOrWhiteSpace(activeQ.ReporterName) ? activeQ.Outlet : activeQ.ReporterName;
@@ -394,7 +406,7 @@ namespace EM.MatchCenterAndLife
                     : (activeAnswered
                         ? $"该记者的问题已回答完毕（本场进度 {answeredCount}/{PressConferenceModule.MaxQuestionsPerPhase}），请在上方切换未回答的记者。"
                         : "2. 选择你的现场发言（不同语气与措辞对应不同后果，也可在下方自由输入）：");
-                UiTheme.CreateText("AnsLbl", left.transform, ansPrompt, 12.5f,
+                UiTheme.CreateText("AnsLbl", leftBody, ansPrompt, 12.5f,
                     (allDone || activeAnswered) ? UiTheme.Gold : UiTheme.TextSecondary,
                     TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
                     new Vector2(0, 1), new Vector2(1, 1), new Vector2(14, -314), new Vector2(-14, -290));
@@ -408,7 +420,7 @@ namespace EM.MatchCenterAndLife
                         SelectTab(2);
                 }
 
-                UiTheme.CreateVerticalScroll("PressOptionsScroll", left.transform,
+                UiTheme.CreateVerticalScroll("PressOptionsScroll", leftBody,
                     new Vector2(0, 0), new Vector2(1, 1), new Vector2(14, 72), new Vector2(-14, -318), out var optList, spacing: 7f, pad: 2);
 
                 var opts = activeQ.Options;

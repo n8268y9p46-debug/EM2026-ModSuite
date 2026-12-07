@@ -40,6 +40,7 @@ namespace EM.MatchCenterAndLife
             sb.Append($"【青训流动与梯队建设特别发布会】俱乐部：{myClub}");
             if (acadTeam != null)
             {
+                int acadRank = AiEcosystemEngine.GetUserVrsRank(acadTeam.Id, out float acadErs);
                 var names = new List<string>();
                 try
                 {
@@ -54,7 +55,7 @@ namespace EM.MatchCenterAndLife
                     }
                 }
                 catch { }
-                sb.Append($" · 青训队：{acadTeam.Name}（{names.Count}人：{(names.Count > 0 ? string.Join("、", names) : "暂无队员")}）");
+                sb.Append($" · 青训队：{acadTeam.Name} [VRS 世界第 #{acadRank} ({acadErs:0}分)]（{names.Count}人：{(names.Count > 0 ? string.Join("、", names) : "暂无队员")}）");
             }
             else
             {
@@ -68,6 +69,26 @@ namespace EM.MatchCenterAndLife
                 sb.Append("\n本次发布会专门回应媒体与粉丝关于俱乐部青训梯队规划、年轻选手下放青训队锻炼及青训队员提拔上一线队的关切。");
 
             Begin(sb.ToString(), email: null, onReady: onReady);
+        }
+
+        public static void BeginAcademyPostMatch(DataTeam acadTeam, DataMatch acadMatch, Action onReady = null)
+        {
+            if (acadTeam == null || acadMatch == null) return;
+            string myClub = GlobalValues.DataTeam?.Name ?? "本队";
+            int acadRank = AiEcosystemEngine.GetUserVrsRank(acadTeam.Id, out float acadErs);
+            bool acadT1 = string.Equals(acadMatch.Team1Id, acadTeam.Id, StringComparison.OrdinalIgnoreCase);
+            int us = acadT1 ? acadMatch.Team1Score : acadMatch.Team2Score;
+            int them = acadT1 ? acadMatch.Team2Score : acadMatch.Team1Score;
+            string oppId = acadT1 ? acadMatch.Team2Id : acadMatch.Team1Id;
+            string oppName = !string.IsNullOrEmpty(oppId) ? (DataTeams.Get(oppId)?.Name ?? "对手") : "对手";
+            string tour = AiEcosystemEngine.GetTourneyName(acadMatch);
+            string roundTag = AiEcosystemEngine.FormatMatchScoreWithRounds(acadMatch, acadTeam.Id, includeVerdict: true);
+            string mvp = AiEcosystemEngine.FormatMvpWithSide(acadMatch, acadTeam.Id);
+            string mvpPart = string.IsNullOrEmpty(mvp) ? "" : $" · MVP: {mvp}";
+
+            string ctx = $"【青训队赛后特别发布会】所属俱乐部：{myClub} · 青训队：{acadTeam.Name}（VRS 世界第 #{acadRank}，{acadErs:0}分）\n" +
+                         $"刚刚完赛正赛：{tour} ({acadMatch.SeriesType}) · 我方青训队 {acadTeam.Name} {us}:{them} {oppName}（{(us >= them ? "青训队获胜" : "青训队落败")}{roundTag}）{mvpPart}";
+            Begin(ctx, email: null, onReady: onReady);
         }
 
         public static void Begin(string eventContext, DataEmail email = null, Action onReady = null)
@@ -171,7 +192,7 @@ namespace EM.MatchCenterAndLife
                 sellOnRule +
                 "【追问规则】：没有问答历史时，以开场事件提一个具体问题。已有历史时，紧接最后一轮经理原话，从新增的人名、公开评价、矛盾、承诺或未回答的问题中选一个最值得追问的点。" +
                 "经理若公开点名另一名队员或转移话题，围绕新焦点继续问。此前记者追问只是线索，以经理原话为准。不要重复此前的问题，不要虚构事实，一次只问一个问题。" +
-                "若开场事件为【青训流动与梯队建设特别发布会】，必须围绕青训队建队、一线队选手下放青训队锻炼、青训小将提拔上一线队以及梯队培养与战绩平衡来提问和给出经理备选回答，严禁编造外部俱乐部转会报价。" +
+                "若开场事件为【青训流动与梯队建设特别发布会】或【青训队赛后特别发布会】，必须严格以档案中给出的青训队真实 VRS 世界排名、战绩、地图小分、MVP 与上下调动记录为准（若青训队排名极高甚至世界第一，记者必须认可这一真实成绩，绝不得质疑或嘲讽），严禁编造外部俱乐部转会报价。" +
                 "严禁口播游戏内部量化面板数值（禁止说“评分XX/Form XX/士气XX”）。" +
                 "只输出 JSON 对象，question 是简短问题，options 是四条简短且立场不同、且完全符合玩家当前经理身份的备选回答。";
             string user = JsonSerializer.Serialize(new
