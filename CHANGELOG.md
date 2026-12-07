@@ -362,3 +362,11 @@
   - 新增 `FormatTeamChampionships(teamId)`（直读原版 `TrophyRoomData.Collect` 全部 `Place == 1` 奖杯，按时间倒序汇总年份、赛事名与级别），在 `BuildLiveClubContextSnapshot` 中分别按需注入**一线队全部历史冠军**与**青训队全部历史冠军**（无冠军时不占任何字符）。
   - 新增 `FormatPlayerHonours(player, fullForFocus)`（直读原版 `PlayerHonoursBuilder.Build(player.Id)`），精准提取选手全部**年度 TOP**（`PlayerHonourKind.TopOfYear`，如 `2026年度TOP1`）、**近期赛事 MVP**（近两年内最多 3–5 项 `TournamentMvp`）及焦点选手的 **Major 冠军**，按需附着在一线队/青训队名单行与闭门会议/直播焦点选手行上（无荣誉选手零 Token 占用）。
 - **构建状态**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误（SHA-256：`66283318B0EDCDF6...`），已同步更新 `Release` 发布包（检测到游戏运行中，待关闭游戏后同步至游戏目录）。
+
+### 补充优化（2026-12-07 — 全员 Major/荣誉上下文补齐与资深记者反业余考据铁律）
+
+- **全员 Major 与近期冠军荣誉注入**（[AiEcosystemEngine.cs](src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)）：
+  - 移除 `FormatPlayerHonours` 中 `PlayerHonourKind.MajorTitle` 的 `fullForFocus` 限制，一线队与青训队所有选手的实况档案均会直接携带其 **Major 冠军（具体年份与赛事名）**、**年度 TOP**、**近 2 年赛事 MVP（及生涯总 MVP 次数）** 与 **近期赛事冠军**，确保 AI 记者无需猜测即可准确掌握选手完整荣誉履历。
+- **资深专业记者素养铁律（反业余考据）**（[AiEcosystemEngine.cs](src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)、[SpecialPressModule.cs](src/EM.MatchCenterAndLife/SpecialPressModule.cs)、[PressConferenceModule.cs](src/EM.MatchCenterAndLife/PressConferenceModule.cs)）：
+  - 在发布会全局系统提示词、赛前/赛后 AI 记者提问与特别发布会提问/裁决提示词中统一加入专业素养约束：严禁在简报未穷尽某项历史年份细节时像业余记者一样反问“是哪一届 Major / 哪个榜单”或杜撰“社区开始考据真伪”来挑刺，改为得体承接背景并将报道与追问聚焦于战术适配、当前状态、位置竞争与梯队规划。
+- **编译与三端同步**：`EM.MatchCenterAndLife` `Release` 编译 `0` 警告 `0` 错误，已同步更新 `Release\` 与游戏插件目录，三端 SHA-256 一致（`81472A1FC964D267...`）。

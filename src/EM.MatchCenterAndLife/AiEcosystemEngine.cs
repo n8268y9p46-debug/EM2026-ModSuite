@@ -425,7 +425,9 @@ namespace EM.MatchCenterAndLife
                 var topList = new List<string>();
                 var majorList = new List<string>();
                 var recentMvps = new List<string>();
+                var recentTitles = new List<string>();
                 int totalMvpCount = 0;
+                int totalOtherTitles = 0;
 
                 for (int i = 0; i < entries.Count; i++)
                 {
@@ -439,7 +441,6 @@ namespace EM.MatchCenterAndLife
                             break;
 
                         case PlayerHonourKind.MajorTitle:
-                            if (fullForFocus)
                             {
                                 string mName = !string.IsNullOrWhiteSpace(e.TournamentName) ? e.TournamentName : "Major";
                                 majorList.Add(e.Year >= 2000 ? $"{e.Year} {mName}" : mName);
@@ -448,8 +449,8 @@ namespace EM.MatchCenterAndLife
 
                         case PlayerHonourKind.TournamentMvp:
                             totalMvpCount++;
-                            bool isRecent = e.Year <= 0 || e.Year >= curYear - 1;
-                            if (isRecent && recentMvps.Count < (fullForFocus ? 5 : 3))
+                            bool isRecentMvp = e.Year <= 0 || e.Year >= curYear - 2;
+                            if (isRecentMvp && recentMvps.Count < (fullForFocus ? 5 : 3))
                             {
                                 var mvpNames = e.MvpTournamentNames?.TryCast<Il2CppSystem.Collections.Generic.List<string>>();
                                 if (mvpNames != null && mvpNames.Count > 0)
@@ -467,18 +468,32 @@ namespace EM.MatchCenterAndLife
                                 }
                             }
                             break;
+
+                        case PlayerHonourKind.Title:
+                            totalOtherTitles++;
+                            bool isRecentTitle = e.Year <= 0 || e.Year >= curYear - 1;
+                            if (isRecentTitle && recentTitles.Count < (fullForFocus ? 4 : 2) && !string.IsNullOrWhiteSpace(e.TournamentName))
+                                recentTitles.Add(e.Year >= 2000 ? $"{e.Year} {e.TournamentName}" : e.TournamentName);
+                            break;
                     }
                 }
 
                 var parts = new List<string>();
-                if (topList.Count > 0)
-                    parts.Add(string.Join("/", topList));
                 if (majorList.Count > 0)
                     parts.Add("Major冠军:" + string.Join("/", majorList));
+                if (topList.Count > 0)
+                    parts.Add(string.Join("/", topList));
                 if (recentMvps.Count > 0)
-                    parts.Add("近期赛事MVP:" + string.Join("/", recentMvps));
-                else if (fullForFocus && totalMvpCount > 0)
+                {
+                    string mvpSuffix = totalMvpCount > recentMvps.Count ? $"(生涯共{totalMvpCount}次MVP)" : "";
+                    parts.Add("近期赛事MVP:" + string.Join("/", recentMvps) + mvpSuffix);
+                }
+                else if (totalMvpCount > 0)
                     parts.Add($"生涯赛事MVP×{totalMvpCount}");
+                if (recentTitles.Count > 0)
+                    parts.Add("近期夺冠:" + string.Join("/", recentTitles));
+                else if (fullForFocus && totalOtherTitles > 0)
+                    parts.Add($"生涯其他冠军×{totalOtherTitles}");
 
                 return parts.Count > 0 ? string.Join(" | ", parts) : "";
             }
@@ -1334,7 +1349,8 @@ namespace EM.MatchCenterAndLife
                    "4. 不要在文案中使用 Emoji 表情符号（游戏字体不支持彩色 Emoji），请用纯中文、标点和数字。\n" +
                    "5. 【视角与事实防混淆铁律】：严格区分“玩家俱乐部（我方/本队）”与“对手/对方俱乐部”、区分“卖方/出借方”与“买方/租入方”、区分“主力首发”与“替补席”、区分“我方队员 MVP”与“对手队员 MVP”；任何引用邮件正文中的“我们/我方”均属于发件方，不代表玩家俱乐部。所有排名、比分、金额与合同信息必须以输入档案为准，未提供的事实严禁编造。\n" +
                    "6. 【自然人话与伤病状态铁律】：所有发言必须像真实电竞圈人物的自然口吻，严禁像机器人一样把游戏内部面板数值念出口（禁止说“评分16.5”“状态97”“Form 97”“士气/体能XX”等量化游戏属性；真实世界概念如比分、年龄、薪资、转会费、VRS排名、休养天数可自然提及）。若档案标明某选手处于受伤/生病/休假/参加外部活动状态，必须尊重该客观事实，不得将其误读为被无故雪藏或要求带伤强行出战。\n" +
-                   "7. 【大小比分与赛制权重铁律】：评价比赛强弱必须结合赛制（BO1/BO3/BO5）与每张地图的具体小分（回合比分）以及【局势定性】：BO1 中 1:0 仅代表赢下一图，绝不等于零封——必须区分 13:0（剃光头零封血洗）、13:1-13:4（单边碾压）、13:5-13:8（稳健掌控）、13:9-13:11/加时（胶着险胜）；BO3/BO5 需兼顾大比分、每图小分与决胜图走势（例如 2:0 若两图均为 13:11/加时，绝不能说成轻松碾压；2:1 若决胜图 13:2 则是强势收官）。\n\n" +
+                   "7. 【大小比分与赛制权重铁律】：评价比赛强弱必须结合赛制（BO1/BO3/BO5）与每张地图的具体小分（回合比分）以及【局势定性】：BO1 中 1:0 仅代表赢下一图，绝不等于零封——必须区分 13:0（剃光头零封血洗）、13:1-13:4（单边碾压）、13:5-13:8（稳健掌控）、13:9-13:11/加时（胶着险胜）；BO3/BO5 需兼顾大比分、每图小分与决胜图走势（例如 2:0 若两图均为 13:11/加时，绝不能说成轻松碾压；2:1 若决胜图 13:2 则是强势收官）。\n" +
+                   "8. 【资深专业记者素养铁律（反业余考据）】：你代表的是深耕 CS2 职业圈多年的 HLTV/一线资深记者与专业评论员，绝不能表现出“业余菜鸟”姿态。档案中已给出的选手 Major 冠军、年度 TOP、赛事 MVP 与队伍历史冠军必须自然准确地引用；若经理在发言中提到了某项过往 Major 履历、历史荣誉或圈内事实，而当前简报摘要未穷尽其年份/站次细节，严禁像外行一样反问“请问是哪一年哪一站 Major？”“具体指哪个榜单？”或编造“社区开始考据真伪”来挑刺！应得体承接该背景，把报道焦点和后续追问放在真正专业的电竞议题上（如当前状态适配、战术体系磨合、位置竞争、青训梯队规划与下阶段目标）。\n\n" +
                    "【本角色允许的数值范围】\n" + bounds + "\n\n" +
                    "【必须严格遵守的 JSON 结构】\n{\n" +
                    "  \"consequences\": {\n" +
