@@ -375,15 +375,43 @@ namespace EM.MatchCenterAndLife
             string physStr = FormatPhysicalStatus(p, out bool isUnavailable, out string benchReason);
             string mentalStr = FormatMentalStatus(p);
 
+            bool isAcademyPlayer = false;
+            string academyTeamName = "";
             bool onBench = false;
             try
             {
-                var team = GlobalValues.DataTeam;
-                onBench = isStarterOverride.HasValue ? !isStarterOverride.Value : (team != null && DataPlayer.IsOnBench(team, p));
+                var mainTeam = GlobalValues.DataTeam;
+                var acadTeam = FindUserAcademyTeam();
+                if (acadTeam != null && !string.IsNullOrEmpty(p.TeamId) &&
+                    string.Equals(p.TeamId, acadTeam.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    isAcademyPlayer = true;
+                    academyTeamName = acadTeam.Name ?? "青训队";
+                    onBench = isStarterOverride.HasValue ? !isStarterOverride.Value : DataPlayer.IsOnBench(acadTeam, p);
+                }
+                else
+                {
+                    onBench = isStarterOverride.HasValue ? !isStarterOverride.Value : (mainTeam != null && DataPlayer.IsOnBench(mainTeam, p));
+                }
             }
             catch { }
             string rosterPos;
-            if (onBench)
+            if (isAcademyPlayer)
+            {
+                if (onBench)
+                {
+                    rosterPos = isUnavailable && !string.IsNullOrEmpty(benchReason)
+                        ? $"青训队({academyTeamName})暂列替补({benchReason})"
+                        : $"青训队({academyTeamName})替补席";
+                }
+                else
+                {
+                    rosterPos = isUnavailable && !string.IsNullOrEmpty(benchReason)
+                        ? $"青训队({academyTeamName})主力({benchReason})"
+                        : $"青训队({academyTeamName})主力";
+                }
+            }
+            else if (onBench)
             {
                 if (isUnavailable && !string.IsNullOrEmpty(benchReason))
                     rosterPos = $"暂列替补席({benchReason})";

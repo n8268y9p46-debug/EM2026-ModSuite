@@ -22,6 +22,7 @@ namespace EM.MatchCenterAndLife
         private static int _lastSquadQuickHash;
         private static string _lastAcademyTeamId = "";
         private static readonly HashSet<string> _lastAcademyIds = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly List<string> _recentAcademyEvents = new();
         private static int _lastBudget;
         private static int _lastScannedEmailCount = -1;
         private static IntPtr _lastNewestEmailPtr;
@@ -300,6 +301,7 @@ namespace EM.MatchCenterAndLife
             if (string.IsNullOrEmpty(_lastAcademyTeamId) && !string.IsNullOrEmpty(acadId))
             {
                 string msg = $"【青训建队】俱乐部 {myClub} 正式组建青训队（青年队）{acadName}！";
+                RecordAcademyEvent(msg);
                 PressConferenceModule.NotifyTransferEvent(msg);
                 RecordEvent("青训", msg);
             }
@@ -326,6 +328,7 @@ namespace EM.MatchCenterAndLife
                     if (_lastAcademyIds.Contains(pid))
                     {
                         string msg = $"【青训提拔】{PlayerName(pid)} 从青训队（青年队）{acadName} 提拔升入一线队 {myClub}！";
+                        RecordAcademyEvent(msg);
                         PressConferenceModule.NotifyTransferEvent(msg);
                         RecordEvent("青训", msg);
                     }
@@ -344,6 +347,7 @@ namespace EM.MatchCenterAndLife
                     if (movedToAcademy)
                     {
                         string msg = $"【下放青训队】{PlayerName(pid)} 从一线队 {myClub} 下放至青训队（青年队）{acadName} 锻炼！";
+                        RecordAcademyEvent(msg);
                         PressConferenceModule.NotifyTransferEvent(msg);
                         RecordEvent("青训", msg);
                     }
@@ -925,6 +929,59 @@ namespace EM.MatchCenterAndLife
             catch { }
         }
 
+        private static void RecordAcademyEvent(string summary)
+        {
+            if (string.IsNullOrWhiteSpace(summary)) return;
+            _recentAcademyEvents.Insert(0, summary.Trim());
+            while (_recentAcademyEvents.Count > 8)
+                _recentAcademyEvents.RemoveAt(_recentAcademyEvents.Count - 1);
+        }
+
+        public static bool HasRecentAcademyEvent()
+        {
+            if (_recentAcademyEvents.Count > 0) return true;
+            try
+            {
+                var logs = LifeStateStore.Current?.Logs;
+                if (logs != null)
+                {
+                    for (int i = 0; i < Math.Min(logs.Count, 25); i++)
+                    {
+                        if (string.Equals(logs[i]?.Category, "青训", StringComparison.Ordinal))
+                            return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static string GetRecentAcademyEventsSummary()
+        {
+            var lines = new List<string>();
+            for (int i = 0; i < _recentAcademyEvents.Count; i++)
+                lines.Add(_recentAcademyEvents[i]);
+
+            if (lines.Count == 0)
+            {
+                try
+                {
+                    var logs = LifeStateStore.Current?.Logs;
+                    if (logs != null)
+                    {
+                        for (int i = 0; i < logs.Count && lines.Count < 5; i++)
+                        {
+                            var entry = logs[i];
+                            if (entry != null && string.Equals(entry.Category, "青训", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(entry.Summary))
+                                lines.Add($"[{entry.Date}] {entry.Summary}");
+                        }
+                    }
+                }
+                catch { }
+            }
+            return string.Join("\n", lines);
+        }
+
         public static void ResetSessionState()
         {
             _pollTimer = 0f;
@@ -933,6 +990,7 @@ namespace EM.MatchCenterAndLife
             _lastSquadQuickHash = 0;
             _lastAcademyTeamId = "";
             _lastAcademyIds.Clear();
+            _recentAcademyEvents.Clear();
             _lastBudget = 0;
             _seenEmailKeys.Clear();
             _seenEmailOrder.Clear();

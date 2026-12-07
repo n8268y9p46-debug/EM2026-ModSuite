@@ -337,3 +337,11 @@
     - 新增 `FindUserAcademyTeam()`（基于原版 `DataTeam.IsAcademy && OriginTeamId == myId`），在 `BuildLiveClubContextSnapshot` 中注入青训队现役名单或“暂未组建”状态。
     - `TransferEventWatcher.PollSquadAndBudget()` 在保持零 GC 滚动哈希快检的前提下，精准识别**新建青训队**、**一线队下放青年队**（不再误记为“离队/转出”）与**青年队提拔上一线队**（不再误记为“引援/入队”），自动写入日志并推送给赛前/赛后发布会作为优先提问素材。
 - **构建与三方同步**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏插件目录及 `Release` 发布包，三方 SHA-256 一致（`901604A33EB38D26...`）。
+
+
+## 2026-12-07（闭门会议加入青训队队员 + 独立「青训流动特别发布会」入口）
+
+- **`EM.MatchCenterAndLife`（[ProLifeHubPanel.TeamMeetingTab.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.TeamMeetingTab.cs)、[AiEcosystemEngine.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)、[TeamMeetingModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TeamMeetingModule.cs)、[TransferEventWatcher.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/TransferEventWatcher.cs)、[SpecialPressModule.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/SpecialPressModule.cs)、[ProLifeHubPanel.AiAndPressTabs.cs](file:///c:/AI%20A/EM2026-ModSuite/src/EM.MatchCenterAndLife/ProLifeHubPanel.AiAndPressTabs.cs)）**：
+  - **闭门会议支持青训队成员**：左侧球员列表在存在青训队时自动追加 `— 青训队 · {队名} —` 分组并展示所有青训队员（`[青训] 昵称 · 评分 · Form`）；`FormatPlayerFactLine` 同步识别青训归属（标注为 `青训队主力` / `青训队替补`），AI 球员将以青训队员真实身份围绕争取提拔、刚被下放的心态或梯队成长规划展开一对一谈心。
+  - **独立「召开青训流动发布会」入口**：`TransferEventWatcher` 新增 `_recentAcademyEvents` 记录建队/下放/提拔动态；`SpecialPressModule` 新增 `BeginAcademyMovement()` 专门围绕青训建队、下放锻炼、提拔上一线队与梯队建设召开多轮特别发布会；`[新闻厅]` 顶栏在拥有青训队或近期青训变动时自动提供 `召开青训流动发布会` 按钮（若同时有待处理转会报价则并排显示 `转会发布会` 与 `青训发布会`）。
+- **构建与三方同步**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误，已同步至工作区、游戏插件目录及 `Release` 发布包，三方 SHA-256 一致（`C6E80E38B30EE4C5...`）。

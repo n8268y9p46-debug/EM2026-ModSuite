@@ -52,6 +52,50 @@ namespace EM.MatchCenterAndLife
                     Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, pill: true);
                 UiTheme.SetRowHeight(btn.gameObject, 38f);
             }
+
+            // Include Academy (Youth) team players if the club has created an Academy team
+            var acadTeam = AiEcosystemEngine.FindUserAcademyTeam();
+            if (acadTeam != null && acadTeam.FullSquad != null && acadTeam.FullSquad.Count > 0)
+            {
+                var acadPlayers = new List<DataPlayer>();
+                var seenMain = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < players.Count; i++)
+                    if (players[i] != null && !string.IsNullOrEmpty(players[i].Id)) seenMain.Add(players[i].Id);
+
+                for (int i = 0; i < acadTeam.FullSquad.Count; i++)
+                {
+                    string apid = acadTeam.FullSquad.get_Item(i);
+                    if (string.IsNullOrEmpty(apid) || seenMain.Contains(apid)) continue;
+                    var ap = DataPlayers.Get(apid);
+                    if (ap != null) acadPlayers.Add(ap);
+                }
+
+                if (acadPlayers.Count > 0)
+                {
+                    var divLbl = UiTheme.CreateText("MeetAcadHeader", playerList.transform,
+                        $"— 青训队 · {acadTeam.Name} ({acadPlayers.Count}人) —", 11.5f, UiTheme.AccentCyan,
+                        TextAlignmentOptions.Center, FontStyles.Bold, false);
+                    UiTheme.SetRowHeight(divLbl.gameObject, 24f);
+
+                    for (int i = 0; i < acadPlayers.Count; i++)
+                    {
+                        var ap = acadPlayers[i];
+                        bool sel = TeamMeetingModule.SelectedPlayer != null && ap.Id == TeamMeetingModule.SelectedPlayer.Id;
+                        var btn = UiTheme.CreateButton($"MeetAcadP_{i}", playerList.transform,
+                            $"[青训] {ap.Nick}  ·  评分 {ap.Rating:0.0}  ·  Form {ap.Form}", 12f,
+                            sel ? UiTheme.AccentCyan : UiTheme.BgInset,
+                            sel ? new Color(0.04f, 0.10f, 0.18f, 1f) : UiTheme.TextSecondary,
+                            () =>
+                            {
+                                TeamMeetingModule.SelectPlayer(ap);
+                                _meetingAnswerDraft = "";
+                                SelectTab(2);
+                            },
+                            Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, pill: true);
+                        UiTheme.SetRowHeight(btn.gameObject, 38f);
+                    }
+                }
+            }
             UiTheme.ForceRebuildLayout(playerList);
 
             var right = UiTheme.CreatePanel("MeetingRight", body, UiTheme.BgPanel,
@@ -60,7 +104,11 @@ namespace EM.MatchCenterAndLife
 
             var sel2 = TeamMeetingModule.SelectedPlayer;
             bool aiOn = AiEcosystemEngine.CanUseAi(AiRole.PlayerVoice, isAutoTrigger: false);
-            string playerHeader = sel2 == null ? "请选择左侧球员开始闭门会议" : $"与 {sel2.Nick} 的一对一闭门会议";
+            bool selIsAcad = sel2 != null && acadTeam != null &&
+                             string.Equals(sel2.TeamId, acadTeam.Id, StringComparison.OrdinalIgnoreCase);
+            string playerHeader = sel2 == null
+                ? "请选择左侧球员开始闭门会议"
+                : (selIsAcad ? $"与 {sel2.Nick}（青训队）的一对一闭门会议" : $"与 {sel2.Nick} 的一对一闭门会议");
             UiTheme.CreateText("MeetHdr", right.transform, playerHeader, 15f, UiTheme.TextPrimary,
                 TextAlignmentOptions.MidlineLeft, FontStyles.Bold, false,
                 new Vector2(0, 1), new Vector2(1, 1), new Vector2(16, -38), new Vector2(-148, -8));

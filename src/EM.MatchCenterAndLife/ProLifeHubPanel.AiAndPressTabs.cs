@@ -197,8 +197,18 @@ namespace EM.MatchCenterAndLife
                 new Vector2(0, 0), new Vector2(0.52f, 1), Vector2.zero, new Vector2(-8, 0), rounded: true);
             UiTheme.AddBorderOutline(left.gameObject, UiTheme.BorderSubtle);
 
+            DataEmail pendingOfferEmail = null;
+            bool hasPendingTransfer = !PressConferenceModule.OpenedFromPreMatchPopup &&
+                                      aiOn && TransferEventWatcher.TryGetLatestPendingOfferEmail(out pendingOfferEmail);
+            bool hasAcademyPress = !PressConferenceModule.OpenedFromPreMatchPopup &&
+                                   (AiEcosystemEngine.FindUserAcademyTeam() != null || TransferEventWatcher.HasRecentAcademyEvent());
+            bool showBothSpecial = hasPendingTransfer && hasAcademyPress;
+
+            float preEnd = showBothSpecial ? 0.30f : 0.35f;
+            float postEnd = showBothSpecial ? 0.60f : 0.70f;
+
             // Phase toggle row
-            UiTheme.CreateButton("PhasePre", left.transform, "赛前新闻发布会", 13f,
+            UiTheme.CreateButton("PhasePre", left.transform, "赛前新闻发布会", 12.5f,
                 _selectedPressPhase == PressPhase.PreMatch ? UiTheme.AccentIndigo : UiTheme.BgInset,
                 Color.white,
                 () =>
@@ -208,9 +218,9 @@ namespace EM.MatchCenterAndLife
                         _selectedPressPhase, PressConferenceModule.GetTargetMatch(_selectedPressPhase));
                     SelectTab(2);
                 },
-                new Vector2(0, 1), new Vector2(0.35f, 1), new Vector2(14, -46), new Vector2(-4, -12), pill: true);
+                new Vector2(0, 1), new Vector2(preEnd, 1), new Vector2(14, -46), new Vector2(-4, -12), pill: true);
 
-            UiTheme.CreateButton("PhasePost", left.transform, "赛后新闻发布会", 13f,
+            UiTheme.CreateButton("PhasePost", left.transform, "赛后新闻发布会", 12.5f,
                 _selectedPressPhase == PressPhase.PostMatch ? UiTheme.AccentIndigo : UiTheme.BgInset,
                 Color.white,
                 () =>
@@ -220,7 +230,7 @@ namespace EM.MatchCenterAndLife
                         _selectedPressPhase, PressConferenceModule.GetTargetMatch(_selectedPressPhase));
                     SelectTab(2);
                 },
-                new Vector2(0.35f, 1), new Vector2(0.70f, 1), new Vector2(4, -46), new Vector2(-4, -12), pill: true);
+                new Vector2(preEnd, 1), new Vector2(postEnd, 1), new Vector2(4, -46), new Vector2(-4, -12), pill: true);
 
             if (PressConferenceModule.OpenedFromPreMatchPopup && _selectedPressPhase == PressPhase.PreMatch)
             {
@@ -233,32 +243,66 @@ namespace EM.MatchCenterAndLife
                     },
                     new Vector2(0.70f, 1), new Vector2(1, 1), new Vector2(4, -46), new Vector2(-14, -12), pill: true);
             }
+            else if (showBothSpecial)
+            {
+                UiTheme.CreateButton("OpenSpecialPressBtn", left.transform, "转会发布会", 11.5f,
+                    UiTheme.AccentCyan, new Color(0.04f, 0.10f, 0.18f, 1f),
+                    () =>
+                    {
+                        if (!AiEcosystemEngine.CanUseAi(AiRole.PressConference, false) ||
+                            !TransferEventWatcher.HasPendingTransferAction(pendingOfferEmail))
+                        {
+                            SelectTab(2);
+                            return;
+                        }
+                        SpecialPressModule.Begin(TransferEventWatcher.SummarizeEmail(pendingOfferEmail), pendingOfferEmail, RefreshSpecialPressTab);
+                        SelectTab(2);
+                    },
+                    new Vector2(0.60f, 1), new Vector2(0.80f, 1), new Vector2(2, -46), new Vector2(-2, -12), pill: true);
+
+                UiTheme.CreateButton("OpenAcademyPressBtn", left.transform, "青训发布会", 11.5f,
+                    UiTheme.Gold, new Color(0.10f, 0.08f, 0.02f, 1f),
+                    () =>
+                    {
+                        SpecialPressModule.BeginAcademyMovement(RefreshSpecialPressTab);
+                        SelectTab(2);
+                    },
+                    new Vector2(0.80f, 1), new Vector2(1, 1), new Vector2(2, -46), new Vector2(-14, -12), pill: true);
+            }
+            else if (hasPendingTransfer)
+            {
+                UiTheme.CreateButton("OpenSpecialPressBtn", left.transform, "召开转会特别发布会", 12f,
+                    UiTheme.AccentCyan, new Color(0.04f, 0.10f, 0.18f, 1f),
+                    () =>
+                    {
+                        if (!AiEcosystemEngine.CanUseAi(AiRole.PressConference, false) ||
+                            !TransferEventWatcher.HasPendingTransferAction(pendingOfferEmail))
+                        {
+                            SelectTab(2);
+                            return;
+                        }
+                        SpecialPressModule.Begin(TransferEventWatcher.SummarizeEmail(pendingOfferEmail), pendingOfferEmail, RefreshSpecialPressTab);
+                        SelectTab(2);
+                    },
+                    new Vector2(0.70f, 1), new Vector2(1, 1), new Vector2(0, -46), new Vector2(-14, -12), pill: true);
+            }
+            else if (hasAcademyPress)
+            {
+                UiTheme.CreateButton("OpenAcademyPressBtn", left.transform, "召开青训流动发布会", 12f,
+                    UiTheme.Gold, new Color(0.10f, 0.08f, 0.02f, 1f),
+                    () =>
+                    {
+                        SpecialPressModule.BeginAcademyMovement(RefreshSpecialPressTab);
+                        SelectTab(2);
+                    },
+                    new Vector2(0.70f, 1), new Vector2(1, 1), new Vector2(0, -46), new Vector2(-14, -12), pill: true);
+            }
             else
             {
-                if (aiOn && TransferEventWatcher.TryGetLatestPendingOfferEmail(out var pendingOfferEmail))
-                {
-                    UiTheme.CreateButton("OpenSpecialPressBtn", left.transform, "召开转会特别发布会", 12f,
-                        UiTheme.AccentCyan, new Color(0.04f, 0.10f, 0.18f, 1f),
-                        () =>
-                        {
-                            if (!AiEcosystemEngine.CanUseAi(AiRole.PressConference, false) ||
-                                !TransferEventWatcher.HasPendingTransferAction(pendingOfferEmail))
-                            {
-                                SelectTab(2);
-                                return;
-                            }
-                            SpecialPressModule.Begin(TransferEventWatcher.SummarizeEmail(pendingOfferEmail), pendingOfferEmail, RefreshSpecialPressTab);
-                            SelectTab(2);
-                        },
-                        new Vector2(0.70f, 1), new Vector2(1, 1), new Vector2(0, -46), new Vector2(-14, -12), pill: true);
-                }
-                else
-                {
-                    UiTheme.CreateText("AiModeTag", left.transform,
-                        aiOn ? "<color=#2FD07C>[AI 记者]</color>" : "<color=#9896B8>[本地记者]</color>",
-                        12.5f, UiTheme.TextSecondary, TextAlignmentOptions.MidlineRight, FontStyles.Bold, false,
-                        new Vector2(0.70f, 1), new Vector2(1, 1), new Vector2(0, -46), new Vector2(-14, -12));
-                }
+                UiTheme.CreateText("AiModeTag", left.transform,
+                    aiOn ? "<color=#2FD07C>[AI 记者]</color>" : "<color=#9896B8>[本地记者]</color>",
+                    12.5f, UiTheme.TextSecondary, TextAlignmentOptions.MidlineRight, FontStyles.Bold, false,
+                    new Vector2(0.70f, 1), new Vector2(1, 1), new Vector2(0, -46), new Vector2(-14, -12));
             }
 
             if (!hasMatch)

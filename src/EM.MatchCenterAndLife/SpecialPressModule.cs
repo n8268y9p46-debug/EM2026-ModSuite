@@ -32,6 +32,44 @@ namespace EM.MatchCenterAndLife
         private static TransferEventWatcher.StructuredOfferContext _offerDetails;
         private static string _eventQuotaPrefix = "";
 
+        public static void BeginAcademyMovement(Action onReady = null)
+        {
+            string myClub = GlobalValues.DataTeam?.Name ?? "本队";
+            var acadTeam = AiEcosystemEngine.FindUserAcademyTeam();
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"【青训流动与梯队建设特别发布会】俱乐部：{myClub}");
+            if (acadTeam != null)
+            {
+                var names = new List<string>();
+                try
+                {
+                    if (acadTeam.FullSquad != null)
+                    {
+                        for (int i = 0; i < acadTeam.FullSquad.Count; i++)
+                        {
+                            var p = DataPlayers.Get(acadTeam.FullSquad.get_Item(i));
+                            if (p != null && !string.IsNullOrWhiteSpace(p.Nick))
+                                names.Add($"{p.Nick}({p.Age}岁)");
+                        }
+                    }
+                }
+                catch { }
+                sb.Append($" · 青训队：{acadTeam.Name}（{names.Count}人：{(names.Count > 0 ? string.Join("、", names) : "暂无队员")}）");
+            }
+            else
+            {
+                sb.Append(" · 青训队：尚未正式组建");
+            }
+
+            string recent = TransferEventWatcher.GetRecentAcademyEventsSummary();
+            if (!string.IsNullOrEmpty(recent))
+                sb.Append("\n近期青训流动动态：\n" + recent);
+            else
+                sb.Append("\n本次发布会专门回应媒体与粉丝关于俱乐部青训梯队规划、年轻选手下放青训队锻炼及青训队员提拔上一线队的关切。");
+
+            Begin(sb.ToString(), email: null, onReady: onReady);
+        }
+
         public static void Begin(string eventContext, DataEmail email = null, Action onReady = null)
         {
             End();
@@ -133,7 +171,9 @@ namespace EM.MatchCenterAndLife
                 sellOnRule +
                 "【追问规则】：没有问答历史时，以开场事件提一个具体问题。已有历史时，紧接最后一轮经理原话，从新增的人名、公开评价、矛盾、承诺或未回答的问题中选一个最值得追问的点。" +
                 "经理若公开点名另一名队员或转移话题，围绕新焦点继续问。此前记者追问只是线索，以经理原话为准。不要重复此前的问题，不要虚构事实，一次只问一个问题。" +
-                "只输出 JSON 对象，question 是简短问题，options 是四条简短且立场不同、且完全符合玩家当前买卖身份的备选回答。";
+                "若开场事件为【青训流动与梯队建设特别发布会】，必须围绕青训队建队、一线队选手下放青训队锻炼、青训小将提拔上一线队以及梯队培养与战绩平衡来提问和给出经理备选回答，严禁编造外部俱乐部转会报价。" +
+                "严禁口播游戏内部量化面板数值（禁止说“评分XX/Form XX/士气XX”）。" +
+                "只输出 JSON 对象，question 是简短问题，options 是四条简短且立场不同、且完全符合玩家当前经理身份的备选回答。";
             string user = JsonSerializer.Serialize(new
             {
                 openingEvent = EventContext,
