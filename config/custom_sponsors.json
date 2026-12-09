@@ -2509,7 +2509,7 @@
     "Type": "Hardware",
     "DescriptionZh": "矿潮退去后在电商平台极具代表性的低价显卡品牌，以极具争议的翻新芯片与超低价位在装机圈话题不断。",
     "DescriptionEn": "Budget Chinese GPU brand (KINOLOGY) widely discussed after the crypto mining crash.",
-    "AtlasNote": "友情提醒：价格看着确实香，图吧老哥买来折腾图一乐可以，主力机入手前务必掂量好售后与寿命。（历史官网 kinology.com.cn 已失效，目前无有效独立官网，链接指向国家企业信用信息公示系统；历史香港运营主体：深港永恆科技（香港）有限公司，HK-BRN/UBI：35545043、原 CRN：0964674；中国大陆全资子公司：世通亿利科技（深圳）有限公司，统一社会信用代码：91440300785277228H。）"
+    "AtlasNote": "友情提醒：价格看着确实香，图吧老哥买来折腾图一乐可以，主力机入手前务必掂量好售后与寿命。"
   },
   {
     "Id": "custom_sponsor_peladn",
@@ -2531,7 +2531,7 @@
     "Type": "Hardware",
     "DescriptionZh": "以廉价旧架构显卡出货闻名的跨境与电商渠道硬件品牌，在海外速卖通与国内低价卡市场频频现身。",
     "DescriptionEn": "Budget hardware brand widely known on e-commerce platforms for inexpensive older-generation GPUs.",
-    "AtlasNote": "常见于图吧与跨境低价捡漏清单，无独立品牌官网；工商主体：深圳市捷硕电子商务有限公司（统一社会信用代码：91440300052772993H，2012 年成立，深圳龙岗）；商标注册号：中国第 9 类 69626193（深圳市捷硕电子实业集团有限公司）、第 35 类 69860047，以及英国 UKIPO 纯文字商标 UK00003743816（JIESHUO，第 9 类，2022 年注册）。"
+    "AtlasNote": "友情提醒：卡是真便宜，但老旧翻新核心隐患不少，游戏里当个起步赞助挺乐，现实里装机慎冲。"
   },
   {
     "Id": "custom_sponsor_yeston",
@@ -2552,7 +2552,7 @@
     "Type": "Hardware",
     "DescriptionZh": "活跃于低价电商渠道的小众国产内存条品牌，主打高性价比与极致低价走量。",
     "DescriptionEn": "Ultra-budget Chinese DRAM memory brand commonly found on discount e-commerce platforms.",
-    "AtlasNote": "装机图一乐可以，真要长期干活还是多长个心眼，毕竟钱包诚可贵，数据更无价。 工商注册主体：深圳市众拾科技有限公司（2015 年成立，注册资本 500 万元，广东深圳，粤ICP备15090822号-2）。"
+    "AtlasNote": "装机图一乐可以，真要长期干活还是多长个心眼，毕竟钱包诚可贵，数据更无价。"
   },
   {
     "Id": "custom_sponsor_somnambulist",
