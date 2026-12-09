@@ -422,3 +422,8 @@
 - **国家归属与图鉴备注更新（`config/custom_sponsors.json`）**：
   - `Feiyu Chat`（`custom_feiyu_chat`）国家归属按官网宣称由 `China` 修正为 `Malaysia`。
   - 为 `众拾 ZSPEEO`、`卡诺基`、`捷硕` 追加工商注册主体与无独立官网说明至 `AtlasNote`。
+
+### 2026-12-09（补全卡诺基与捷硕精确工商/商标登记号）
+- `config/custom_sponsors.json`：
+  - **卡诺基**（`custom_sponsor_kanoe`）：更新 `AtlasNote`，补充历史香港运营主体深港永恆科技（香港）有限公司（`HK-BRN/UBI: 35545043`，原 `CRN: 0964674`）及大陆全资子公司世通亿利科技（深圳）有限公司（统一社会信用代码 `91440300785277228H`）。
+  - **捷硕**（`custom_sponsor_jieshuo`）：更新 `AtlasNote`，补充工商主体深圳市捷硕电子商务有限公司（统一社会信用代码 `91440300052772993H`）、中国商标注册号第 9 类 `69626193` / 第 35 类 `69860047` 及英国 UKIPO 商标号 `UK00003743816`。
