@@ -2509,7 +2509,7 @@
     "Type": "Hardware",
     "DescriptionZh": "矿潮退去后在电商平台极具代表性的低价显卡品牌，以极具争议的翻新芯片与超低价位在装机圈话题不断。",
     "DescriptionEn": "Budget Chinese GPU brand (KINOLOGY) widely discussed after the crypto mining crash.",
-    "AtlasNote": "友情提醒：价格看着确实香，图吧老哥买来折腾图一乐可以，主力机入手前务必掂量好售后与寿命。"
+    "AtlasNote": "友情提醒：价格看着确实香，图吧老哥买来折腾图一乐可以，主力机入手前务必掂量好售后与寿命。 早期官网 kinology.com.cn 已失效、目前无有效独立官网，链接指向国家企业信用信息公示系统；公开渠道关联运营主体为深圳市兴鼎盛科技有限公司（代工关联深圳市华拓精工技术有限公司）。"
   },
   {
     "Id": "custom_sponsor_peladn",
@@ -2531,7 +2531,7 @@
     "Type": "Hardware",
     "DescriptionZh": "以廉价旧架构显卡出货闻名的跨境与电商渠道硬件品牌，在海外速卖通与国内低价卡市场频频现身。",
     "DescriptionEn": "Budget hardware brand widely known on e-commerce platforms for inexpensive older-generation GPUs.",
-    "AtlasNote": "友情提醒：卡是真便宜，但老旧翻新核心隐患不少，游戏里当个起步赞助挺乐，现实里装机慎冲。"
+    "AtlasNote": "友情提醒：卡是真便宜，但老旧翻新核心隐患不少，游戏里当个起步赞助挺乐，现实里装机慎冲。 无独立品牌官网，链接指向国家企业信用信息公示系统；主要通过深圳第三方电子商贸与跨境渠道主体贴牌运营，非 NVIDIA/AMD 官方授权 AIC。"
   },
   {
     "Id": "custom_sponsor_yeston",
@@ -2552,7 +2552,7 @@
     "Type": "Hardware",
     "DescriptionZh": "活跃于低价电商渠道的小众国产内存条品牌，主打高性价比与极致低价走量。",
     "DescriptionEn": "Ultra-budget Chinese DRAM memory brand commonly found on discount e-commerce platforms.",
-    "AtlasNote": "装机图一乐可以，真要长期干活还是多长个心眼，毕竟钱包诚可贵，数据更无价。"
+    "AtlasNote": "装机图一乐可以，真要长期干活还是多长个心眼，毕竟钱包诚可贵，数据更无价。 工商注册主体：深圳市众拾科技有限公司（2015 年成立，注册资本 500 万元，广东深圳，粤ICP备15090822号-2）。"
   },
   {
     "Id": "custom_sponsor_somnambulist",
@@ -2770,7 +2770,7 @@
     "Id": "custom_feiyu_chat",
     "Name": "Feiyu Chat",
     "Nick": "Feiyu Chat",
-    "Country": "China",
+    "Country": "Malaysia",
     "Tier": "D",
     "Type": "Media",
     "DescriptionZh": "飞鱼Chat 是一款小众即时通讯与私密社群聊天软件，支持文字、语音及群组频道交流，在特定垂直圈层中拥有一定活跃度。",

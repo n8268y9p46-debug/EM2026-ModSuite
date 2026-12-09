@@ -416,3 +416,9 @@
 ### 补充更新（2026-12-09 — 替换水月雨 MOONDROP 为联名款手写清晰白字标）
 
 - 将 `assets/sponsors_png/210.png`（水月雨 `MOONDROP`）替换为从联名素材右侧裁剪精修的纯白手写体 **`Moondrop 水月雨`** 透明 `512×512` PNG，彻底消除原版细小 `Technology Co.,Ltd.` 发虚问题。
+
+### 2026-12-09（第六批 D 级补遗 Logo 与工商/归属地更新）
+- **高清 Logo 替换（8 张 `512×512` 透明 PNG）**：更新 `assets/sponsors_png/` 下的 `custom_ecotalk.png`（亮绿官方矢量字标）、`custom_feiyu_chat.png`（`feiyuchat.io` 白底官标）、`custom_sponsor_merlin_ai.png`（矢量吉祥物标）、`custom_honestmobile.png`（白色官方矢量字标）、`custom_rwgmobile.png`（官方透明矢量横标）、`custom_talkhomemobile.png`（官方深底 5G 矢量标）、`custom_yourcoopmobile.png`（官方纯白堆叠标）、`custom_superdrugmobile.png`（Wikimedia 官方矢量标）。
+- **国家归属与图鉴备注更新（`config/custom_sponsors.json`）**：
+  - `Feiyu Chat`（`custom_feiyu_chat`）国家归属按官网宣称由 `China` 修正为 `Malaysia`。
+  - 为 `众拾 ZSPEEO`、`卡诺基`、`捷硕` 追加工商注册主体与无独立官网说明至 `AtlasNote`。
