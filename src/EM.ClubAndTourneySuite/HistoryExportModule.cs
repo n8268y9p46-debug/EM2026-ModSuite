@@ -129,7 +129,8 @@ namespace EM.ClubAndTourneySuite
                     catch { }
                 }
 
-                string fileName = $"EM2026_History_{SanitizeFilePart(userTeamName)}_{gameDate}_{DateTime.Now:HHmmss}.txt";
+                DateTimeOffset exportNow = DateTimeOffset.Now;
+                string fileName = $"EM2026_History_{SanitizeFilePart(userTeamName)}_{gameDate}_exp{exportNow:yyyyMMdd_HHmmss}.txt";
                 string outPath = Path.Combine(exportsDir, fileName);
 
                 int tourExported = 0;
@@ -148,7 +149,9 @@ namespace EM.ClubAndTourneySuite
                         ["rec"] = "meta",
                         ["schema"] = 1,
                         ["game"] = "em2026",
-                        ["exported_utc"] = DateTime.UtcNow.ToString("O"),
+                        ["exported_utc"] = exportNow.UtcDateTime.ToString("O"),
+                        ["exported_local"] = exportNow.ToString("yyyy-MM-dd HH:mm:ss zzz"),
+                        ["exported_unix"] = exportNow.ToUnixTimeSeconds(),
                         ["game_date"] = gameDate,
                         ["club_id"] = userTeamId,
                         ["club_name"] = userTeamName,
@@ -398,7 +401,7 @@ namespace EM.ClubAndTourneySuite
                 exportedPath = outPath;
                 try { UnityEngine.GUIUtility.systemCopyBuffer = outPath; } catch { }
                 SafeSuiteBridge.RecordEvent("em2026_history_export", $"Tours={tourExported}, Matches={matchExported} (User={userMatchCount}), Players={playerExported}, Teams={teamExported}");
-                return $"已导出历史战绩（{tourExported} 项赛事 / {matchExported} 场比赛，含主队 {userMatchCount} 场，路径已复制）：{outPath}";
+                return $"已导出历史战绩（{exportNow:yyyy-MM-dd HH:mm:ss} | {tourExported} 项赛事 / {matchExported} 场比赛，含主队 {userMatchCount} 场，路径已复制）：{outPath}";
             }
             catch (Exception ex)
             {

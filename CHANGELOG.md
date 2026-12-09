@@ -433,3 +433,14 @@
 
 ### 2026-12-09（修复 24 处赞助商主营业务截断文案）
 - `config/sponsor_briefs.json`：修复因历史括号正则与硬截断导致的 24 处主营业务摘要残缺（含 `HTX`、`Drimsim`、`Thermalright`、`Honest Mobile`、`Leaseweb`、`CMLink`、`Proton`、`EA`、`Activision`、`Blizzard`、`Perfect World Arena`、`Axe`、`Asda Mobile`、`Jimmy AI`、`Superdrug Mobile`、`Finalmouse`、`PDP`、`BT`、`GLS`、`Telefónica`、`giffgaff`、`Lebara`、`Amazon`、`Canal+`）。
+
+### 补充更新（2026-12-09 — 适配 12-09 游戏本体更新、BepInEx 控制台/日志时间戳与 F9 导出完整时间戳）
+
+- **2026-12-09 游戏本体更新兼容性全量校验**：
+  - 基于游戏重建后的新版 `BepInEx\interop\EsportsManager.dll`（`15,136,768 B`）与 `LogOutput.log` 检查，全部 7 个插件运行期 0 报错、Harmony Hook 全部正常加载，Release 全量重编均为 **0 警告 / 0 错误**。
+- **BepInEx 控制台与 `LogOutput.log` 自动附加本地时间戳**（[ClubAndTourneyPlugin.cs](src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)）：
+  - 新增 `LogTimestampModule` 与配置项 `[Logging] EnableLogTimestamps = true`，安全挂钩 `BepInEx.Logging.LogEventArgs.ToString` / `ToStringLine`（含防重复前缀守卫），自动在每行控制台与磁盘日志前附加 `[yyyy-MM-dd HH:mm:ss] ` 本地时间戳。
+- **F9 导出数据补全完整时间戳**（[HistoryExportModule.cs](src/EM.ClubAndTourneySuite/HistoryExportModule.cs)、[ClubAndTourneyPlugin.cs](src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)）：
+  - 历史战绩导出文件名升级为 `EM2026_History_<Club>_<GameDate>_exp<yyyyMMdd_HHmmss>.txt`，并在 `meta` 记录中新增 `exported_local`（带时区的本地时间）与 `exported_unix`（Unix 秒级时间戳），保留原有 `exported_utc` 兼容 TimelineAnalyzer。
+  - 未汉化 UI 文本清单同步额外落盘带时间戳副本 `untranslated_ui_<yyyyMMdd_HHmmss>.json`（同时更新 `untranslated_ui.json`）。
+- **全量同步**：已将本日仓库更新的 5 份赞助商配置 JSON、全部 722 张赞助商 PNG 图标以及新版 `EM.ClubAndTourneySuite.dll`（三端 SHA-256：`B9157F237A1722E7...`）同步至游戏目录、`CustomAssets\Sponsors\` 与 `Release\` 整合包目录。

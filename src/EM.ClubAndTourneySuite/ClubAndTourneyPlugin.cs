@@ -89,13 +89,16 @@ namespace EM.ClubAndTourneySuite
         private static string ExportUntranslatedImpl()
         {
             Directory.CreateDirectory(EM.AiBridgeProbe.ProbeStore.ProbeDir);
-            File.WriteAllText(Path.Combine(EM.AiBridgeProbe.ProbeStore.ProbeDir, "untranslated_ui.json"),
-                JsonSerializer.Serialize(EM.AiBridgeProbe.ProbeStore.GetUntranslated(2000), new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                }), Encoding.UTF8);
-            return $"已导出未汉化 UI 文本清单至：{EM.AiBridgeProbe.ProbeStore.ProbeDir}";
+            string json = JsonSerializer.Serialize(EM.AiBridgeProbe.ProbeStore.GetUntranslated(2000), new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            });
+            string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            string stampedPath = Path.Combine(EM.AiBridgeProbe.ProbeStore.ProbeDir, $"untranslated_ui_{stamp}.json");
+            File.WriteAllText(stampedPath, json, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(EM.AiBridgeProbe.ProbeStore.ProbeDir, "untranslated_ui.json"), json, Encoding.UTF8);
+            return $"已导出未汉化 UI 文本清单（{DateTime.Now:yyyy-MM-dd HH:mm:ss}）：{stampedPath}";
         }
     }
 
@@ -167,6 +170,7 @@ namespace EM.ClubAndTourneySuite
         public static ConfigEntry<bool> AutoAlignKitCenterline;
         public static ConfigEntry<float> AutoAlignKitCenterlineThreshold;
         public static ConfigEntry<KeyCode> KitEditorCenterlineHoldKey;
+        public static ConfigEntry<bool> EnableLogTimestamps;
 
         public static string ModSuiteDir => Path.Combine(Paths.ConfigPath, "EM.ModSuite");
         public static string CustomTourneyLogosDir => Path.Combine(
@@ -3446,11 +3450,14 @@ namespace EM.ClubAndTourneySuite
             SuiteConfig.AutoAlignKitCenterline = Config.Bind("KitEditor", "AutoAlignCenterline", true, "拖动球衣图案/赞助商时靠近中线自动吸附到 U=0.5");
             SuiteConfig.AutoAlignKitCenterlineThreshold = Config.Bind("KitEditor", "AutoAlignCenterlineThreshold", 0.035f, "中线吸附触发阈值（0.005-0.12）");
             SuiteConfig.KitEditorCenterlineHoldKey = Config.Bind("KitEditor", "CenterlineHoldKey", KeyCode.LeftShift, "按住该键在球衣编辑器中拖动图案/赞助商时强制保持中线 U=0.5（默认左 Shift）");
+            SuiteConfig.EnableLogTimestamps = Config.Bind("Logging", "EnableLogTimestamps", true, "在 BepInEx 控制台与 LogOutput.log 每行日志前自动附加本地时间戳 [yyyy-MM-dd HH:mm:ss]");
+
+            _harmony = new Harmony(PluginGuid);
+            LogTimestampModule.Initialize(_harmony);
 
             var gate = EM.Sdk.CompatibilityGate.Check(Log, PluginName);
             Log.LogInfo($"[{PluginName}] CompatibilityGate Passed={gate.Passed} Unity={gate.ReportedUnityVersion}");
 
-            _harmony = new Harmony(PluginGuid);
             BankruptTeamModule.Initialize(_harmony, Log);
             DynamicTournamentModule.Initialize(_harmony, Log);
             TrophyCustomizationModule.Initialize(_harmony, Log);
@@ -3488,6 +3495,37 @@ namespace EM.ClubAndTourneySuite
         {
             _harmony?.UnpatchSelf();
             return base.Unload();
+        }
+    }
+
+    /// <summary>
+    /// Prepends local timestamp [yyyy-MM-dd HH:mm:ss] to every BepInEx console and LogOutput.log line.
+    /// </summary>
+    internal static class LogTimestampModule
+    {
+        public static void Initialize(Harmony harmony)
+        {
+            if (harmony == null || SuiteConfig.EnableLogTimestamps?.Value == false) return;
+            try
+            {
+                var logArgsType = typeof(LogEventArgs);
+                var toStr = AccessTools.Method(logArgsType, nameof(LogEventArgs.ToString), Type.EmptyTypes);
+                var toStrLine = AccessTools.Method(logArgsType, nameof(LogEventArgs.ToStringLine), Type.EmptyTypes);
+                var postfix = new HarmonyMethod(typeof(LogTimestampModule), nameof(OnLogFormatPostfix));
+                if (toStr != null) harmony.Patch(toStr, postfix: postfix);
+                if (toStrLine != null) harmony.Patch(toStrLine, postfix: postfix);
+            }
+            catch { }
+        }
+
+        private static void OnLogFormatPostfix(ref string __result)
+        {
+            if (string.IsNullOrEmpty(__result)) return;
+            if (SuiteConfig.EnableLogTimestamps != null && !SuiteConfig.EnableLogTimestamps.Value) return;
+            // Guard against double-prefixing when ToStringLine() calls ToString()
+            if (__result.Length >= 21 && __result[0] == '[' && __result[5] == '-' && __result[8] == '-' && __result[11] == ' ' && __result[14] == ':' && __result[17] == ':' && __result[20] == ']')
+                return;
+            __result = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] " + __result;
         }
     }
 }
