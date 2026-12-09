@@ -399,3 +399,16 @@
   - 改为仅重填角标内部底色（布加勒斯特深炭灰 `#231F20` + 亮冰白字 `#D8ECEC` + 橙色外框；贝尔格莱德金米色底 `#D8B06B` + 正红字 `#D81E2B`），保留 `2025` 原图不动；
   - 直接复用原版上排 `2` 与 `0` 字形，其余数字加粗匹配原版笔画粗细与高度，并在最上层无损叠回原版右下角折页三角形。
   - 已同步全部 36 张更新 PNG 至 `CustomAssets\Tournaments\` 与 `Release\` 整合包目录。
+
+### 补充更新（2026-12-09 — 720 家赞助商高清 Logo 替换、国家归属修正与水月雨 MOONDROP 换位）
+
+- **30 张高清透明 `512×512` PNG 替换**（`assets/sponsors_png/`）：
+  - 12 家公益赞助商升级高清矢量/去水印版：`Child's Play`、`Habitat for Humanity`、`Make-A-Wish`、`Doctors Without Borders`、`One Foundation`、`Special Olympics`、`St. Jude`、`The Nature Conservancy`、`WHO`、`WWF`、`Gamers Outreach`、`Project Hope（CYDF 去百度水印反白版）`。
+  - 修复 5 家配错品牌图的 D 级赞助商：`ASTRO Gaming`、`Fellow`、`Midnite`、`Rivalry`、`PDP`。
+  - 升级 12 家模糊/App 图标商业赞助商：`西风 ZEPHYR（薄荷绿原标）`、`中国邮政`、`itch.io`、`ROCCAT`、`Rosetta Stone`、`LeoVegas`、`Codecademy`、`T-Mobile`、`Mad Catz`、`Refrag`、`Tangem`、`Todoist`。
+- **原版槽位换新与简介修正**：
+  - 将原版 `Sportsbat → Sportsbet`（`v_210`）替换为 **水月雨 `MOONDROP`**（`China`，`C` 级，`外设装备`，官网 `https://moondroplab.com/`，同步写入 `sponsors_realnames.json`、`sponsors_countries.json`、`sponsors_tier_overrides.json`、`sponsor_briefs.json` 与 `210.png`）。
+  - 更新 `custom_sponsor_zephyr`（西风 `ZEPHYR`）官网为 `https://www.zephyrsz.com/` 及客观评价简介；补充 `MPChat` 美国主体 + 新加坡 Uqpay 发卡说明。
+- **全库国家归属修正（31 处）**：
+  - 修正 15 家硬错误归属：`Nova AI → Turkey`、`LumiTok / LC IMI → United Kingdom`、`CMLink / Tevau / YPT / DPT → Hong Kong`、`MPChat → United States`、`HuitongCard → Singapore`、`Roobet / Duelbits / Thunderpick / Pinnacle → Curacao`、`Vave → Costa Rica`、`Kaiyun Sports → Philippines`。
+  - 统一 `Etihad Airways → UAE`，对齐 `Holafly → Ireland`、`DataCamp → United States`、`Todoist → Portugal`、`eSTK.me → Hong Kong`，并将原版 11 家台湾硬件品牌统一为 `Taiwan` 与 `mod` 组口径保持一致。
