@@ -430,3 +430,6 @@
 
 ### 2026-12-09（移除 Mod 配置中的工商/商标打破第四面墙备注）
 - `config/custom_sponsors.json`：还原 `众拾 ZSPEEO`、`卡诺基`、`捷硕` 的原有 `AtlasNote`，移除工商登记号与商标号等仅适用于网页图鉴的现实核验备注（仅保留 8 张高清 Logo 与 `Feiyu Chat` → `Malaysia` 归属地修正）。
+
+### 2026-12-09（修复 24 处赞助商主营业务截断文案）
+- `config/sponsor_briefs.json`：修复因历史括号正则与硬截断导致的 24 处主营业务摘要残缺（含 `HTX`、`Drimsim`、`Thermalright`、`Honest Mobile`、`Leaseweb`、`CMLink`、`Proton`、`EA`、`Activision`、`Blizzard`、`Perfect World Arena`、`Axe`、`Asda Mobile`、`Jimmy AI`、`Superdrug Mobile`、`Finalmouse`、`PDP`、`BT`、`GLS`、`Telefónica`、`giffgaff`、`Lebara`、`Amazon`、`Canal+`）。
