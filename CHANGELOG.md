@@ -412,3 +412,7 @@
 - **全库国家归属修正（31 处）**：
   - 修正 15 家硬错误归属：`Nova AI → Turkey`、`LumiTok / LC IMI → United Kingdom`、`CMLink / Tevau / YPT / DPT → Hong Kong`、`MPChat → United States`、`HuitongCard → Singapore`、`Roobet / Duelbits / Thunderpick / Pinnacle → Curacao`、`Vave → Costa Rica`、`Kaiyun Sports → Philippines`。
   - 统一 `Etihad Airways → UAE`，对齐 `Holafly → Ireland`、`DataCamp → United States`、`Todoist → Portugal`、`eSTK.me → Hong Kong`，并将原版 11 家台湾硬件品牌统一为 `Taiwan` 与 `mod` 组口径保持一致。
+
+### 补充更新（2026-12-09 — 替换水月雨 MOONDROP 为联名款手写清晰白字标）
+
+- 将 `assets/sponsors_png/210.png`（水月雨 `MOONDROP`）替换为从联名素材右侧裁剪精修的纯白手写体 **`Moondrop 水月雨`** 透明 `512×512` PNG，彻底消除原版细小 `Technology Co.,Ltd.` 发虚问题。
