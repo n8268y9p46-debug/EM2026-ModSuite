@@ -106,6 +106,12 @@ namespace EM.ClubAndTourneySuite
 
         public static void Initialize(Harmony harmony, ManualLogSource log)
         {
+            InitializeCore(harmony, log);
+            InitializeUi(harmony, log);
+        }
+
+        public static void InitializeCore(Harmony harmony, ManualLogSource log)
+        {
             _log = log;
             ReloadConfigs();
 
@@ -114,21 +120,60 @@ namespace EM.ClubAndTourneySuite
                 PatchSafe(harmony, typeof(DataSponsors), nameof(DataSponsors.InitializeInternal),
                     postfix: nameof(OnSponsorsInitializedPostfix),
                     paramTypes: new[] { typeof(Il2CppSystem.Collections.Generic.IEnumerable<DataSponsor>) });
-                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.OnEnable), prefix: nameof(OnChooseOfSponsorsEnablePrefix));
-                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.ChooseSponor), postfix: nameof(OnChooseSponsorPostfix));
 
-                // Independent category hooks (Security, Telecom, Hosting, HeavyMachinery, Charity, AI)
+                // Independent category engine hooks + 3D jersey texture resolver
                 PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.GetConflictingSponsor), prefix: nameof(OnGetConflictingSponsorPrefix));
                 PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.SameTypeSponsor), prefix: nameof(OnSameTypeSponsorPrefix));
                 PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.SponsorLetter), prefix: nameof(OnSponsorLetterPrefix));
+                PatchSafe(harmony, typeof(ShirtController), nameof(ShirtController.ResolveSponsorTexture), prefix: nameof(OnResolveSponsorTexturePrefix));
+
+                // Expand max active sponsors from 6 to MaxSponsorSlots (9) via prefix/finalizer stashing.
+                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.NextDay),
+                    prefix: nameof(OnNextDayCapBypassPrefix), finalizer: nameof(OnSponsorActionCapBypassFinalizer));
+                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.SendPassiveIncome),
+                    prefix: nameof(OnSendPassiveIncomeFlushStashPrefix));
+                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.SendOffer),
+                    prefix: nameof(OnSponsorActionCapBypassPrefix), finalizer: nameof(OnSponsorActionCapBypassFinalizer));
+                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.ContractSponsor),
+                    prefix: nameof(OnContractSponsorCapBypassPrefix), finalizer: nameof(OnContractSponsorCapBypassFinalizer));
+                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.CalculateIncome),
+                    prefix: nameof(OnCalculateIncomePrefix));
+                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.Start),
+                    postfix: nameof(OnSponsorsEventEngineStartPostfix));
+                PatchSafe(harmony, typeof(DataTournament), nameof(DataTournament.Finish),
+                    postfix: nameof(OnTournamentFinishPostfix));
+                PatchSafe(harmony, typeof(DataSponsor), nameof(DataSponsor.GenerateNewQuests),
+                    prefix: nameof(OnDataSponsorGenerateNewQuestsPrefix));
+                PatchSafe(harmony, typeof(DataSponsor), nameof(DataSponsor.InitializeQuest),
+                    prefix: nameof(OnDataSponsorInitializeQuestPrefix));
+
+                _log.LogInfo($"[SponsorRealism] Core hooks ready | RealNames={_realNames.Count}, CustomPool={_customSponsors.Count}, MaxSponsors={MaxSponsorSlots}.");
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning($"[SponsorRealism] Core hook error: {ex.Message}");
+            }
+        }
+
+        public static void InitializeUi(Harmony harmony, ManualLogSource log)
+        {
+            _log = log;
+            try
+            {
+                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.OnEnable), prefix: nameof(OnChooseOfSponsorsEnablePrefix));
+                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.ChooseSponor), postfix: nameof(OnChooseSponsorPostfix));
+                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.RefilterKeepingSelection), prefix: nameof(OnChooseOfSponsorsFiltersChangedPrefix));
+                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.CheckSearch), prefix: nameof(OnChooseOfSponsorsCheckSearchPrefix));
+                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.ClickOffer),
+                    prefix: nameof(OnClickOfferCapBypassPrefix), finalizer: nameof(OnSponsorActionCapBypassFinalizer));
+                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.RenewStatus),
+                    postfix: nameof(OnChooseOfSponsorsRenewStatusPostfix));
                 PatchSafe(harmony, typeof(ChooseSponsorPrefab), nameof(ChooseSponsorPrefab.Init), postfix: nameof(OnChooseSponsorPrefabInitPostfix));
                 PatchSafe(harmony, typeof(SponsorFiltersPanel), nameof(SponsorFiltersPanel.FillOptions), postfix: nameof(OnSponsorFiltersFillOptionsPostfix));
                 // Sync filter selections via RefilterKeepingSelection, CheckSearch, and SponsorFilter.Matches
                 // rather than hooking SponsorFiltersPanel.ReadControls (SHARED_RVA with <Init>b__34_0).
                 PatchSafe(harmony, typeof(SponsorFiltersPanel), nameof(SponsorFiltersPanel.ResetAll), prefix: nameof(OnSponsorFiltersResetAllPrefix));
                 PatchSafe(harmony, typeof(SponsorFilterValues), nameof(SponsorFilterValues.Clear), prefix: nameof(OnSponsorFilterValuesClearPrefix));
-                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.RefilterKeepingSelection), prefix: nameof(OnChooseOfSponsorsFiltersChangedPrefix));
-                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.CheckSearch), prefix: nameof(OnChooseOfSponsorsCheckSearchPrefix));
                 PatchSafe(harmony, typeof(SponsorFilter), nameof(SponsorFilter.TypeName), prefix: nameof(OnSponsorFilterTypeNamePrefix));
                 PatchSafe(harmony, typeof(SponsorFilter), nameof(SponsorFilter.Columns), prefix: nameof(OnSponsorFilterColumnsPrefix), finalizer: nameof(OnSponsorSingleTypeRestoreFinalizer));
                 PatchSafe(harmony, typeof(SponsorFilter), nameof(SponsorFilter.Matches), prefix: nameof(OnSponsorFilterMatchesPrefix), finalizer: nameof(OnSponsorSingleTypeRestoreFinalizer));
@@ -148,43 +193,16 @@ namespace EM.ClubAndTourneySuite
                     prefix: nameof(OnRosterBuyoutStillFollowingPrefix),
                     finalizer: nameof(OnRosterBuyoutStillFollowingFinalizer));
 
-                // Guarantee BOTH real-logo vanilla overrides (1..400.png) AND custom sponsors render onto 3D Jerseys & KitEditorWindow!
-                PatchSafe(harmony, typeof(ShirtController), nameof(ShirtController.ResolveSponsorTexture), prefix: nameof(OnResolveSponsorTexturePrefix));
-
-                // Expand max active sponsors from 6 to MaxSponsorSlots (9) via prefix/finalizer stashing.
-                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.ClickOffer),
-                    prefix: nameof(OnClickOfferCapBypassPrefix), finalizer: nameof(OnSponsorActionCapBypassFinalizer));
-                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.NextDay),
-                    prefix: nameof(OnNextDayCapBypassPrefix), finalizer: nameof(OnSponsorActionCapBypassFinalizer));
-                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.SendPassiveIncome),
-                    prefix: nameof(OnSendPassiveIncomeFlushStashPrefix));
-                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.SendOffer),
-                    prefix: nameof(OnSponsorActionCapBypassPrefix), finalizer: nameof(OnSponsorActionCapBypassFinalizer));
-                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.ContractSponsor),
-                    prefix: nameof(OnContractSponsorCapBypassPrefix), finalizer: nameof(OnContractSponsorCapBypassFinalizer));
-                PatchSafe(harmony, typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.RenewStatus),
-                    postfix: nameof(OnChooseOfSponsorsRenewStatusPostfix));
-                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.CalculateIncome),
-                    prefix: nameof(OnCalculateIncomePrefix));
-                PatchSafe(harmony, typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.Start),
-                    postfix: nameof(OnSponsorsEventEngineStartPostfix));
-                PatchSafe(harmony, typeof(DataTournament), nameof(DataTournament.Finish),
-                    postfix: nameof(OnTournamentFinishPostfix));
-                PatchSafe(harmony, typeof(DataSponsor), nameof(DataSponsor.GenerateNewQuests),
-                    prefix: nameof(OnDataSponsorGenerateNewQuestsPrefix));
-                PatchSafe(harmony, typeof(DataSponsor), nameof(DataSponsor.InitializeQuest),
-                    prefix: nameof(OnDataSponsorInitializeQuestPrefix));
-
                 SponsorSlotsUi.Initialize(harmony);
                 if (SuiteConfig.EnableKitSponsorSlotPatch.Value)
                     KitSponsorSlotsFix.Initialize(harmony, _log);
                 KitEditorCenterSnapModule.Initialize(harmony, _log);
 
-                _log.LogInfo($"[SponsorRealism] Hooked DataSponsors + Independent Categories (Security, Telecom, Hosting, HeavyMachinery, Charity, AI) + MaxSponsors={MaxSponsorSlots} + MajorQuestRotation + ShirtController.ResolveSponsorTexture | RealNames={_realNames.Count}, CustomPool={_customSponsors.Count}.");
+                _log.LogInfo($"[SponsorRealism] UI & KitEditor hooks ready (Independent Categories + SponsorSlots + KitCenterSnap).");
             }
             catch (Exception ex)
             {
-                _log.LogWarning($"[SponsorRealism] Hook error: {ex.Message}");
+                _log.LogWarning($"[SponsorRealism] UI hook error: {ex.Message}");
             }
         }
 

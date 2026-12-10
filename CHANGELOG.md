@@ -444,3 +444,11 @@
   - 历史战绩导出文件名升级为 `EM2026_History_<Club>_<GameDate>_exp<yyyyMMdd_HHmmss>.txt`，并在 `meta` 记录中新增 `exported_local`（带时区的本地时间）与 `exported_unix`（Unix 秒级时间戳），保留原有 `exported_utc` 兼容 TimelineAnalyzer。
   - 未汉化 UI 文本清单同步额外落盘带时间戳副本 `untranslated_ui_<yyyyMMdd_HHmmss>.json`（同时更新 `untranslated_ui.json`）。
 - **全量同步**：已将本日仓库更新的 5 份赞助商配置 JSON、全部 722 张赞助商 PNG 图标以及新版 `EM.ClubAndTourneySuite.dll`（三端 SHA-256：`B9157F237A1722E7...`）同步至游戏目录、`CustomAssets\Sponsors\` 与 `Release\` 整合包目录。
+
+### 补充优化（2026-12-10 — 启动阶段分帧延后挂载，大幅缩短游戏进画面黑屏等待）
+
+- **拆解启动期 IL2CPP Harmony Hook 阻塞**（[ClubAndTourneyPlugin.cs](src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)、[SponsorRealismModule.cs](src/EM.ClubAndTourneySuite/SponsorRealismModule.cs)、[MatchCenterPlugin.cs](src/EM.MatchCenterAndLife/MatchCenterPlugin.cs)）：
+  - 将 `SponsorRealismModule` 拆分为 `InitializeCore`（核心数据库/引擎 Hook）与 `InitializeUi`（赞助商筛选/买断/球衣编辑 UI Hook），避免单次阻塞 11 秒。
+  - `EM.ClubAndTourneySuite` 与 `EM.MatchCenterAndLife` 在 `Plugin.Load()` 阶段仅保留极轻量的开屏前必装模块（日志时间戳、开屏致谢、GodPanel 桥接、破产、自动去背、点击路由），其余 9 组生涯/UI 模块改为在游戏窗口打开后的 Intro/主菜单阶段按 `0.20s–0.25s` 分帧平滑挂载。
+  - 增加 `SceneManager.sceneLoaded` 与生涯场景双重硬兜底：一旦进入生涯/比赛场景或载入存档，立刻同步 `Flush` 完所有尚未挂载的模块，保证 100% 零漏挂。
+- **编译与三端同步**：两插件 `Release` 编译均为 `0` 警告 `0` 错误，已同步至 `Release\` 与游戏插件目录，三端 SHA-256 一致（`EM.ClubAndTourneySuite.dll`: `6157FFD921381B2C...`，`HullMatchCenterAndLife.dll`: `DF230AA134119C7E...`）。

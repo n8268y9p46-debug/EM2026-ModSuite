@@ -3342,6 +3342,8 @@ namespace EM.ClubAndTourneySuite
         private float _gpRetryTimer;
         private int _gpRetryCount;
         private float _overlayTickTimer;
+        private float _deferredInitTimer = 0.25f;
+        private int _framesSinceStart;
 
         private static bool IsAnyInputFieldFocused()
         {
@@ -3364,6 +3366,37 @@ namespace EM.ClubAndTourneySuite
         {
             try
             {
+                _framesSinceStart++;
+                if (_framesSinceStart >= 3 && ClubAndTourneyPlugin.HasDeferredModules)
+                {
+                    // If career data is already loading or scene changed, flush synchronously immediately;
+                    // otherwise stagger 1 deferred module every ~0.2s during Intro/MainMenu so the window opens fast.
+                    bool urgent = false;
+                    try
+                    {
+                        var sc = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name ?? "";
+                        if (sc.IndexOf("Career", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            sc.IndexOf("Game", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            GlobalValues.DataTeam != null)
+                            urgent = true;
+                    }
+                    catch { }
+
+                    if (urgent)
+                    {
+                        ClubAndTourneyPlugin.FlushAllDeferredModules();
+                    }
+                    else
+                    {
+                        _deferredInitTimer -= Time.unscaledDeltaTime;
+                        if (_deferredInitTimer <= 0f)
+                        {
+                            _deferredInitTimer = 0.20f;
+                            ClubAndTourneyPlugin.PumpOneDeferredModule();
+                        }
+                    }
+                }
+
                 LoadingCreditsModule.Tick(Time.unscaledDeltaTime);
                 if (_ui == null) _ui = new SuiteUguiPanel();
 
@@ -3412,8 +3445,28 @@ namespace EM.ClubAndTourneySuite
 
         private Harmony _harmony;
 
+        private static readonly Queue<(string Name, Action Run)> _deferredModules = new();
+        internal static bool HasDeferredModules => _deferredModules.Count > 0;
+
+        internal static void PumpOneDeferredModule()
+        {
+            if (_deferredModules.Count == 0) return;
+            var step = _deferredModules.Dequeue();
+            try { step.Run(); }
+            catch (Exception ex) { LogInstance?.LogWarning($"[{PluginName}] Deferred init '{step.Name}' failed: {ex.Message}"); }
+        }
+
+        internal static void FlushAllDeferredModules()
+        {
+            while (_deferredModules.Count > 0)
+                PumpOneDeferredModule();
+        }
+
+        private static ManualLogSource LogInstance;
+
         internal static void ReloadAllLocalModules()
         {
+            FlushAllDeferredModules();
             GodPanelBridgeModule.ReloadDictionary();
             TrophyCustomizationModule.Reload();
             DynamicTournamentModule.ReloadConfigs();
@@ -3452,21 +3505,42 @@ namespace EM.ClubAndTourneySuite
             SuiteConfig.KitEditorCenterlineHoldKey = Config.Bind("KitEditor", "CenterlineHoldKey", KeyCode.LeftShift, "按住该键在球衣编辑器中拖动图案/赞助商时强制保持中线 U=0.5（默认左 Shift）");
             SuiteConfig.EnableLogTimestamps = Config.Bind("Logging", "EnableLogTimestamps", true, "在 BepInEx 控制台与 LogOutput.log 每行日志前自动附加本地时间戳 [yyyy-MM-dd HH:mm:ss]");
 
+            LogInstance = Log;
             _harmony = new Harmony(PluginGuid);
             LogTimestampModule.Initialize(_harmony);
 
             var gate = EM.Sdk.CompatibilityGate.Check(Log, PluginName);
             Log.LogInfo($"[{PluginName}] CompatibilityGate Passed={gate.Passed} Unity={gate.ReportedUnityVersion}");
 
-            BankruptTeamModule.Initialize(_harmony, Log);
-            DynamicTournamentModule.Initialize(_harmony, Log);
-            TrophyCustomizationModule.Initialize(_harmony, Log);
-            AutoAlphaModule.Initialize(_harmony, Log);
-            SponsorRealismModule.Initialize(_harmony, Log);
-            CustomPlayersAndBioSyncModule.Initialize(_harmony, Log);
-            RegionalFlagOverrideModule.Initialize(_harmony, Log);
-            GodPanelBridgeModule.Initialize(_harmony, Log);
+            // Phase 0 (Immediate during Chainloader): lightweight & pre-menu modules only
             LoadingCreditsModule.Initialize(_harmony, Log);
+            GodPanelBridgeModule.Initialize(_harmony, Log);
+            BankruptTeamModule.Initialize(_harmony, Log);
+            AutoAlphaModule.Initialize(_harmony, Log);
+
+            // Phase 1 (Deferred & staggered during Intro/MainMenu; flushed immediately before Career starts)
+            _deferredModules.Enqueue(("SponsorRealism.Core", () => SponsorRealismModule.InitializeCore(_harmony, Log)));
+            _deferredModules.Enqueue(("CustomPlayers", () => CustomPlayersAndBioSyncModule.Initialize(_harmony, Log)));
+            _deferredModules.Enqueue(("DynamicTournament", () => DynamicTournamentModule.Initialize(_harmony, Log)));
+            _deferredModules.Enqueue(("RegionalFlags", () => RegionalFlagOverrideModule.Initialize(_harmony, Log)));
+            _deferredModules.Enqueue(("SponsorRealism.UI", () => SponsorRealismModule.InitializeUi(_harmony, Log)));
+            _deferredModules.Enqueue(("TrophyCustom", () => TrophyCustomizationModule.Initialize(_harmony, Log)));
+
+            try
+            {
+                UnityEngine.SceneManagement.SceneManager.add_sceneLoaded(
+                    (UnityEngine.Events.UnityAction<UnityEngine.SceneManagement.Scene, UnityEngine.SceneManagement.LoadSceneMode>)((scene, _) =>
+                    {
+                        string sn = scene.name ?? "";
+                        if (sn.IndexOf("Intro", StringComparison.OrdinalIgnoreCase) < 0 &&
+                            sn.IndexOf("Main", StringComparison.OrdinalIgnoreCase) < 0 &&
+                            sn.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            FlushAllDeferredModules();
+                        }
+                    }));
+            }
+            catch { }
 
             ClassInjector.RegisterTypeInIl2Cpp<SuiteUiBehaviour>();
             AddComponent<SuiteUiBehaviour>();

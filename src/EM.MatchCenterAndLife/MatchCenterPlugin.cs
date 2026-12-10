@@ -17,6 +17,22 @@ namespace EM.MatchCenterAndLife
         internal static ProLifeHubPanel ProLifeHub;
         private static bool _bypassToVanillaPopup;
         private static PopupMatchDetails _lastVanillaPopup;
+        private static readonly System.Collections.Generic.Queue<(string Name, Action Run)> _deferredInitSteps = new();
+        internal static bool HasDeferredInit => _deferredInitSteps.Count > 0;
+
+        internal static void PumpOneDeferredInit()
+        {
+            if (_deferredInitSteps.Count == 0) return;
+            var step = _deferredInitSteps.Dequeue();
+            try { step.Run(); }
+            catch (Exception ex) { LogSource?.LogWarning($"[HullMatchCenter] Deferred init '{step.Name}' failed: {ex.Message}"); }
+        }
+
+        internal static void FlushAllDeferredInit()
+        {
+            while (_deferredInitSteps.Count > 0)
+                PumpOneDeferredInit();
+        }
 
         public override void Load()
         {
@@ -26,19 +42,40 @@ namespace EM.MatchCenterAndLife
 
             var harmony = new Harmony("com.hull.matchcenterlife");
             UiClickRouter.Initialize(harmony);
-            PatchSafe(harmony, typeof(PopupMatchDetails), nameof(PopupMatchDetails.Init),
-                prefix: nameof(OnPopupMatchDetailsInitPrefix));
-            PatchSafe(harmony, typeof(MatchesEngine), nameof(MatchesEngine.RecordERSResults),
-                postfix: nameof(OnRecordErsResultsPostfix));
-            PatchSafe(harmony, typeof(TopMenuLogoAndName), nameof(TopMenuLogoAndName.Init),
-                postfix: nameof(OnTopMenuInitPostfix));
-            PatchSafe(harmony, typeof(HomeWindow_rd2), nameof(HomeWindow_rd2.Renew),
-                postfix: nameof(OnHomeWindowRenewPostfix));
-            PatchSafe(harmony, typeof(EmailView), nameof(EmailView.SetupBody),
-                postfix: nameof(OnEmailViewSetupBodyPostfix));
 
-            DenseCalendarModule.Initialize(harmony);
-            LadderPugMatchModule.Initialize(harmony);
+            // Defer career/match hooks until after Unity opens the Intro/MainMenu window;
+            // flushed synchronously if a Career scene loads early.
+            _deferredInitSteps.Enqueue(("CoreUiHooks", () =>
+            {
+                PatchSafe(harmony, typeof(PopupMatchDetails), nameof(PopupMatchDetails.Init),
+                    prefix: nameof(OnPopupMatchDetailsInitPrefix));
+                PatchSafe(harmony, typeof(MatchesEngine), nameof(MatchesEngine.RecordERSResults),
+                    postfix: nameof(OnRecordErsResultsPostfix));
+                PatchSafe(harmony, typeof(TopMenuLogoAndName), nameof(TopMenuLogoAndName.Init),
+                    postfix: nameof(OnTopMenuInitPostfix));
+                PatchSafe(harmony, typeof(HomeWindow_rd2), nameof(HomeWindow_rd2.Renew),
+                    postfix: nameof(OnHomeWindowRenewPostfix));
+                PatchSafe(harmony, typeof(EmailView), nameof(EmailView.SetupBody),
+                    postfix: nameof(OnEmailViewSetupBodyPostfix));
+            }));
+            _deferredInitSteps.Enqueue(("DenseCalendar", () => DenseCalendarModule.Initialize(harmony)));
+            _deferredInitSteps.Enqueue(("LadderPug", () => LadderPugMatchModule.Initialize(harmony)));
+
+            try
+            {
+                UnityEngine.SceneManagement.SceneManager.add_sceneLoaded(
+                    (UnityEngine.Events.UnityAction<UnityEngine.SceneManagement.Scene, UnityEngine.SceneManagement.LoadSceneMode>)((scene, _) =>
+                    {
+                        string sn = scene.name ?? "";
+                        if (sn.IndexOf("Intro", StringComparison.OrdinalIgnoreCase) < 0 &&
+                            sn.IndexOf("Main", StringComparison.OrdinalIgnoreCase) < 0 &&
+                            sn.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            FlushAllDeferredInit();
+                        }
+                    }));
+            }
+            catch { }
 
             ClassInjector.RegisterTypeInIl2Cpp<MatchCenterHost>();
             var hostGo = new GameObject("HullMatchCenterHost");
@@ -46,7 +83,7 @@ namespace EM.MatchCenterAndLife
             hostGo.hideFlags = HideFlags.HideAndDontSave;
             hostGo.AddComponent<MatchCenterHost>();
 
-            Log.LogInfo($"[HullMatchCenter] Loaded v{PluginVersion}: Consequence-First AI Ecosystem + High-ELO Pro Cameo Clones + Live 3D Match Danmaku + Slot-Local Atomic Persistence.");
+            Log.LogInfo($"[HullMatchCenter] Loaded v{PluginVersion} (deferred career hooks queued for fast startup).");
         }
 
         internal static void ResetAllCareerSessions()
@@ -192,6 +229,8 @@ namespace EM.MatchCenterAndLife
         private float _nativeCheckTimer;
         private bool _wasInCareerOrSim;
         private bool _wasInputFocused;
+        private float _deferredTimer = 0.35f;
+        private int _framesSinceStart;
 
         private void Start()
         {
@@ -203,6 +242,24 @@ namespace EM.MatchCenterAndLife
         {
             try
             {
+                _framesSinceStart++;
+                if (_framesSinceStart >= 4 && MatchCenterPlugin.HasDeferredInit)
+                {
+                    if (NativeShellIntegration.IsInCareerScene())
+                    {
+                        MatchCenterPlugin.FlushAllDeferredInit();
+                    }
+                    else
+                    {
+                        _deferredTimer -= Time.unscaledDeltaTime;
+                        if (_deferredTimer <= 0f)
+                        {
+                            _deferredTimer = 0.25f;
+                            MatchCenterPlugin.PumpOneDeferredInit();
+                        }
+                    }
+                }
+
                 UiClickRouter.Pump();
                 AiEcosystemEngine.PumpCallbacks();
                 LiveMatchDanmakuOverlay.Tick(Time.unscaledDeltaTime);
