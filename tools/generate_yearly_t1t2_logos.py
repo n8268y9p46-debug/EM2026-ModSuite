@@ -287,29 +287,69 @@ def gen_pgl_bucharest(reg):
 
 def gen_pgl_astana(reg):
     orig = load_bak("PGL Astana")
-    # Yellow rounded box at x=414..488, y=282..342
-    yel = sample_median_rgba(orig, (418, 286, 482, 338), min_alpha=220)
-    # Yearless: remove yellow '26 badge
-    yl = orig.copy()
-    clear_rect(yl, (411, 280, 492, 348))
+    # Exact 512-space rounded gradient badge measured from 4x zoom: x=436..488, y=279..330
+    bx0, by0, bx1, by1 = 436, 279, 488, 330
 
-    # Build clean yellow badge base by filling interior of box
-    badge_base = orig.copy()
-    clear_rect(badge_base, (418, 287, 484, 338), fill=yel)
+    # Yearless: remove the '26 gradient badge cleanly (keep ASTANA intact)
+    yl = orig.copy()
+    clear_rect(yl, (434, 276, 492, 334))
+
+    # Build a spotless gradient rounded-rect base preserving the original rounded-corner silhouette!
+    # Bilinearly interpolate from the 4 solid corner colors of the original badge.
+    orig_arr = np.array(orig)
+    c_tl = orig_arr[by0 + 2, bx0 + 3, :3].astype(np.float32)   # yellow-lime top-left
+    c_tr = orig_arr[by0 + 2, bx1 - 3, :3].astype(np.float32)   # mint-cyan top-right
+    c_bl = orig_arr[by1 - 2, bx0 + 3, :3].astype(np.float32)   # bright yellow bottom-left
+    c_br = orig_arr[by1 - 2, bx1 - 3, :3].astype(np.float32)   # soft mint-yellow bottom-right
+
+    # Create clean rounded-rectangle alpha mask matching original corner radius (~5px)
+    badge_w, badge_h = bx1 - bx0, by1 - by0
+    mask_im = Image.new("L", (badge_w * 4, badge_h * 4), 0)
+    ImageDraw.Draw(mask_im).rounded_rectangle([0, 0, badge_w * 4 - 1, badge_h * 4 - 1], radius=20, fill=255)
+    mask_arr = np.array(mask_im.resize((badge_w, badge_h), Image.Resampling.LANCZOS), dtype=np.uint8)
+
+    yy_grid, xx_grid = np.mgrid[0:badge_h, 0:badge_w]
+    tx = (xx_grid / max(1.0, float(badge_w - 1)))[:, :, None]
+    ty = (yy_grid / max(1.0, float(badge_h - 1)))[:, :, None]
+    top_rgb = c_tl * (1.0 - tx) + c_tr * tx
+    bot_rgb = c_bl * (1.0 - tx) + c_br * tx
+    grad_rgb = np.clip(top_rgb * (1.0 - ty) + bot_rgb * ty, 0, 255).astype(np.uint8)
+
+    badge_base = yl.copy()
+    base_arr = np.array(badge_base)
+    base_arr[by0:by1, bx0:bx1, :3] = grad_rgb
+    base_arr[by0:by1, bx0:bx1, 3] = mask_arr
+    badge_base = Image.fromarray(base_arr)
 
     yearly = {}
     for yr in YEARS:
+        if yr == 2026:
+            yearly[yr] = orig.copy()
+            continue
         im = badge_base.copy()
         yy = f"'{str(yr)[2:]}"
-        fg = render_text_tight(yy, FONT_IMPACT, (255, 255, 255, 255), target_h=44, x_scale=0.80, tracking=2)
-        # Punch out digits to transparent inside the yellow box
-        bx0, by0, bx1, by1 = 419, 288, 483, 337
-        bw, bh = bx1 - bx0, by1 - by0
-        if fg.width > bw or fg.height > bh:
-            sc = min(bw / float(fg.width), bh / float(fg.height))
-            fg = fg.resize((max(1, int(fg.width * sc)), max(1, int(fg.height * sc))), Image.Resampling.LANCZOS)
-        px = bx0 + (bw - fg.width) // 2
-        py = by0 + (bh - fg.height) // 2
+        # Render condensed italic-sheared digits matching original '26 slant & weight
+        fg = render_text_tight(yy, FONT_IMPACT, (255, 255, 255, 255), target_h=88, x_scale=0.66, tracking=4)
+        # Apply subtle italic slant (top shifted right by ~0.16 * h)
+        fw, fh = fg.size
+        shear = 0.16
+        extra = int(fh * shear) + 6
+        fg = fg.transform(
+            (fw + extra, fh),
+            Image.Transform.AFFINE,
+            (1, shear, -extra * 0.5, 0, 1, 0),
+            resample=Image.Resampling.BICUBIC,
+        )
+        bb = fg.getbbox()
+        if bb:
+            fg = fg.crop(bb)
+        # Fit cleanly inside badge interior (440..484, 283..326)
+        ix0, iy0, ix1, iy1 = bx0 + 4, by0 + 4, bx1 - 4, by1 - 4
+        iw, ih = ix1 - ix0, iy1 - iy0
+        sc = min(iw / float(fg.width), ih / float(fg.height))
+        fg = fg.resize((max(1, int(round(fg.width * sc))), max(1, int(round(fg.height * sc)))), Image.Resampling.LANCZOS)
+        px = ix0 + (iw - fg.width) // 2
+        py = iy0 + (ih - fg.height) // 2
         arr = np.array(im)
         rarr = np.array(fg)[:, :, 3].astype(np.float32) / 255.0
         sub = arr[py:py + fg.height, px:px + fg.width]

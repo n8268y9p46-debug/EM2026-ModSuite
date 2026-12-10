@@ -452,3 +452,9 @@
   - `EM.ClubAndTourneySuite` 与 `EM.MatchCenterAndLife` 在 `Plugin.Load()` 阶段仅保留极轻量的开屏前必装模块（日志时间戳、开屏致谢、GodPanel 桥接、破产、自动去背、点击路由），其余 9 组生涯/UI 模块改为在游戏窗口打开后的 Intro/主菜单阶段按 `0.20s–0.25s` 分帧平滑挂载。
   - 增加 `SceneManager.sceneLoaded` 与生涯场景双重硬兜底：一旦进入生涯/比赛场景或载入存档，立刻同步 `Flush` 完所有尚未挂载的模块，保证 100% 零漏挂。
 - **编译与三端同步**：两插件 `Release` 编译均为 `0` 警告 `0` 错误，已同步至 `Release\` 与游戏插件目录，三端 SHA-256 一致（`EM.ClubAndTourneySuite.dll`: `6157FFD921381B2C...`，`HullMatchCenterAndLife.dll`: `DF230AA134119C7E...`）。
+
+### 补充修复（2026-12-10 — 重制 `PGL Astana` 渐变圆角 `'XX` 年份角标）
+
+- 修复 [generate_yearly_t1t2_logos.py](tools/generate_yearly_t1t2_logos.py) 中 `PGL Astana` 年份角标偏移且底色变平的问题：
+  - 按 4× 放大精确校准圆角徽章坐标（`x=436..488, y=279..330`），用双线性插值完整还原原版左下亮黄到右上薄荷青的斜向渐变与圆角遮罩；
+  - 保留 `2026` 原图不动，其余 2020–2036 年份使用匹配原版倾斜角度的细长斜体镂空 `'XX`，无年份兜底干净移除角标；已同步全部 18 张 PNG 至 `CustomAssets\Tournaments\` 与 `Release\` 整合包目录。
