@@ -651,36 +651,7 @@ namespace EM.MatchCenterAndLife
 
         private static List<MapOverallRecord> CollectMatchMapRecords(DataMatch match)
         {
-            var list = new List<MapOverallRecord>();
-            if (match == null) return list;
-            try
-            {
-                var direct = match.MapStats;
-                if (direct != null && direct.Count > 0)
-                {
-                    for (int i = 0; i < direct.Count; i++)
-                    {
-                        var r = direct.get_Item(i);
-                        if (r != null) list.Add(r);
-                    }
-                    return list;
-                }
-            }
-            catch { }
-            try
-            {
-                var ids = match.MapStatsIds;
-                if (ids != null && ids.Count > 0)
-                {
-                    for (int i = 0; i < ids.Count; i++)
-                    {
-                        var r = MapStatsStorage.Get(ids.get_Item(i));
-                        if (r != null) list.Add(r);
-                    }
-                }
-            }
-            catch { }
-            return list;
+            return HltvMatchDetailPanel.CollectMapRecords(match);
         }
 
         public static MatchRoundAnalysis AnalyzeMatchRounds(DataMatch match, string myTeamId)

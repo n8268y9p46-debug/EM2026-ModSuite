@@ -276,7 +276,7 @@ namespace EM.MatchCenterAndLife
                 new Vector2(0, 1), new Vector2(1, 1), new Vector2(16, -38), new Vector2(-16, -8));
 
             UiTheme.CreateVerticalScroll("VetoScroll", vetoPanel.transform,
-                new Vector2(0, 0), new Vector2(1, 1), new Vector2(8, 10), new Vector2(-8, -40), out var vetoContent, spacing: 5f, pad: 4);
+                new Vector2(0, 0), new Vector2(1, 1), new Vector2(8, 8), new Vector2(-8, -38), out var vetoContent, spacing: 3f, pad: 2);
 
             if (vetoSteps.Count > 0)
             {
@@ -295,7 +295,7 @@ namespace EM.MatchCenterAndLife
             {
                 var viewersRow = UiTheme.CreatePanel("ViewersInfo", vetoContent, UiTheme.BgInset,
                     Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
-                UiTheme.SetRowHeight(viewersRow.gameObject, 34f);
+                UiTheme.SetRowHeight(viewersRow.gameObject, 30f);
                 UiTheme.CreateText("ViewersTxt", viewersRow.transform,
                     $"峰值观众: {match.ViewersPeak:N0}   ·   累计观看: {match.ViewersTotal:N0}",
                     12.5f, UiTheme.TextSecondary, TextAlignmentOptions.Center);
@@ -401,7 +401,7 @@ namespace EM.MatchCenterAndLife
             if (step == null) return;
             var row = UiTheme.CreatePanel($"Veto_{index}", parent, UiTheme.BgInset,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, rounded: true);
-            UiTheme.SetRowHeight(row.gameObject, 36f);
+            UiTheme.SetRowHeight(row.gameObject, 30f);
 
             UiTheme.CreateText("Idx", row.transform, index.ToString(), 13f, UiTheme.TextMuted,
                 TextAlignmentOptions.Center, FontStyles.Bold, false,
@@ -887,10 +887,10 @@ namespace EM.MatchCenterAndLife
             return dict.Values.ToList();
         }
 
-        private static List<MapOverallRecord> CollectMapRecords(DataMatch match)
+        internal static List<MapOverallRecord> CollectMapRecords(DataMatch match)
         {
-            var list = new List<MapOverallRecord>();
-            if (match == null) return list;
+            var raw = new List<MapOverallRecord>();
+            if (match == null) return raw;
             try
             {
                 var direct = match.MapStats;
@@ -899,27 +899,117 @@ namespace EM.MatchCenterAndLife
                     for (int i = 0; i < direct.Count; i++)
                     {
                         var r = direct.get_Item(i);
-                        if (r != null) list.Add(r);
+                        if (r != null) raw.Add(r);
                     }
-                    return list;
                 }
             }
             catch { }
 
-            try
+            if (raw.Count == 0)
             {
-                var ids = match.MapStatsIds;
-                if (ids != null)
+                try
                 {
-                    for (int i = 0; i < ids.Count; i++)
+                    var ids = match.MapStatsIds;
+                    if (ids != null)
                     {
-                        var r = MapStatsStorage.Get(ids.get_Item(i));
-                        if (r != null) list.Add(r);
+                        for (int i = 0; i < ids.Count; i++)
+                        {
+                            var r = MapStatsStorage.Get(ids.get_Item(i));
+                            if (r != null) raw.Add(r);
+                        }
                     }
                 }
+                catch { }
             }
-            catch { }
-            return list;
+
+            if (raw.Count == 0 || !match.IsMatchOver)
+                return raw;
+
+            // A finished series can NEVER have more played maps than Team1Score + Team2Score
+            // (e.g. a 2:0 BO3 has exactly 2 played maps; vanilla DataMatch.MapStats can occasionally
+            // contain unplayed decider maps or leftover maps from reloaded/re-simmed sessions).
+            int playedCount = Math.Max(0, match.Team1Score) + Math.Max(0, match.Team2Score);
+            if (playedCount <= 0 || raw.Count <= playedCount)
+                return raw;
+
+            try
+            {
+                var pickedOrder = new List<MapType>();
+                var bannedSet = new HashSet<MapType>();
+                var vetoSteps = match.Veto?.Steps != null ? UiTheme.ToList(match.Veto.Steps) : null;
+                if (vetoSteps != null)
+                {
+                    for (int i = 0; i < vetoSteps.Count; i++)
+                    {
+                        var st = vetoSteps[i];
+                        if (st == null) continue;
+                        if (st.Action == VetoAction.Pick || st.Action == VetoAction.Decider)
+                        {
+                            if (!pickedOrder.Contains(st.Map))
+                                pickedOrder.Add(st.Map);
+                        }
+                        else if (st.Action == VetoAction.Ban)
+                        {
+                            bannedSet.Add(st.Map);
+                        }
+                    }
+                }
+
+                // 1. Exclude maps explicitly banned in this match's veto (if enough remain)
+                var filtered = new List<MapOverallRecord>(raw.Count);
+                if (bannedSet.Count > 0)
+                {
+                    for (int i = 0; i < raw.Count; i++)
+                    {
+                        if (!bannedSet.Contains(raw[i].Map))
+                            filtered.Add(raw[i]);
+                    }
+                }
+                if (filtered.Count < playedCount)
+                    filtered = new List<MapOverallRecord>(raw);
+
+                // 2. Deduplicate by MapType (keep first valid record per map)
+                var dedup = new List<MapOverallRecord>(filtered.Count);
+                var seenMaps = new HashSet<MapType>();
+                for (int i = 0; i < filtered.Count; i++)
+                {
+                    if (seenMaps.Add(filtered[i].Map))
+                        dedup.Add(filtered[i]);
+                }
+                if (dedup.Count >= playedCount)
+                    filtered = dedup;
+
+                // 3. If veto pick/decider order is available, take the first playedCount maps in veto order
+                if (pickedOrder.Count > 0 && filtered.Count > playedCount)
+                {
+                    var ordered = new List<MapOverallRecord>(playedCount);
+                    for (int p = 0; p < pickedOrder.Count && ordered.Count < playedCount; p++)
+                    {
+                        var targetMap = pickedOrder[p];
+                        for (int i = 0; i < filtered.Count; i++)
+                        {
+                            if (filtered[i].Map == targetMap)
+                            {
+                                ordered.Add(filtered[i]);
+                                break;
+                            }
+                        }
+                    }
+                    if (ordered.Count == playedCount)
+                        return ordered;
+                }
+
+                // 4. Final hard cap at playedCount
+                if (filtered.Count > playedCount)
+                    filtered.RemoveRange(playedCount, filtered.Count - playedCount);
+                return filtered;
+            }
+            catch
+            {
+                if (raw.Count > playedCount)
+                    raw.RemoveRange(playedCount, raw.Count - playedCount);
+                return raw;
+            }
         }
 
         private static string BuildHalfScoresText(MapOverallRecord rec, string t1Id, string t2Id, bool teamOneStartsAttack)

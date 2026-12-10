@@ -493,3 +493,12 @@
   - `EM.ClubAndTourneySuite` 与 `EM.SellOnClauses` 按场景句柄缓存 3D 比赛状态，局内 `Update()` 直接 O(1) 返回，完全跳过生涯浮层、生物/国旗同步、GodPanel 轮询与二转存档检查；
   - `EM.ZhAndVrsPatch` 在 `TMP_Text.set_text` 钩子入口对数字/计时器/金钱前缀（`0-9`、`$`、`+`、`-`）做 O(1) 首字符快筛，并跳过无活跃对话时的差旅栏检测。
 - **构建与同步状态**：5 个修改插件（`EM.SimFixKit`、`EM.ZhAndVrsPatch`、`EM.ClubAndTourneySuite`、`HullMatchCenterAndLife`、`HullSellOnClauses`）均已 `Release` 编译 `0` 警告 `0` 错误并同步至 `Release\`（因 `EsportsManager.exe` 运行中，待关闭游戏后同步至游戏插件目录）。
+
+
+### 补充修复（2026-12-10 — 修复 CSTV 比赛详情与 AI 赛况分析误显示未打/被禁冗余地图的问题）
+
+- **过滤未打完/残留地图记录**（[HltvMatchDetailPanel.cs](src/EM.MatchCenterAndLife/HltvMatchDetailPanel.cs)、[AiEcosystemEngine.cs](src/EM.MatchCenterAndLife/AiEcosystemEngine.cs)）：
+  - 原版 `DataMatch.MapStats` 在已结束的系列赛（如 BO3 `2:0`）中偶尔会残留未实际进行的决胜图或重载/重赛前的禁用图记录（例如截图里 `2:0` 却多出 `Ancient` 与已禁用的 `Nuke`），导致比赛详情页与 MVP/K-D 统计把未打地图一并算入。
+  - 现统一通过 `HltvMatchDetailPanel.CollectMapRecords` 按实际完赛图数 `Team1Score + Team2Score` 严格裁剪：优先剔除本场 BP 明确 `Ban` 掉的地图、按地图去重、按 BP `Pick/Decider` 顺序截取前 `playedCount` 张实际进行的地图，同步修复详情页地图卡片、数据页签、总 K-D/MVP 统计及 AI 发布会/战报的单图小分分析。
+  - 顺手微调「地图禁选」行高（`36 -> 30`）与间距（`5 -> 3`），让 7 步 BP 与观众人数完整展示无需滚动遮挡第 1 步。
+- **构建状态**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误并已同步至 `Release\`（SHA-256：`DA78E56BAA63F861...`；游戏运行中，待关闭游戏后连同上轮优化的 5 个 DLL 一并同步至游戏目录）。
