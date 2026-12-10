@@ -638,6 +638,9 @@ namespace EM.ZhAndVrsPatch
         private static void OnTmpSetTextPrefix(TMP_Text __instance, ref string value)
         {
             if (string.IsNullOrEmpty(value) || value.Length < 3) return;
+            // Ultra-fast rejection for high-frequency 3D match HUD numbers (clock, HP, money, scores)
+            char c0 = value[0];
+            if ((c0 >= '0' && c0 <= '9') || c0 == '$' || c0 == '+' || c0 == '-') return;
             // Ultra-fast rejection path for 99.99% of strings (avoid OrdinalIgnoreCase on short labels)
             bool hit = value.IndexOf("ERS", StringComparison.Ordinal) >= 0;
             if (!hit && (value.IndexOf('地') >= 0 || value.IndexOf('电') >= 0))
@@ -1252,7 +1255,8 @@ namespace EM.ZhAndVrsPatch
                 catch { }
             }
 
-            UpdateAutoTravelUguiBar();
+            if (AutoTravelHooks.ActiveTravelSubject != null || (_travelPanelGo != null && _travelPanelGo.activeSelf))
+                UpdateAutoTravelUguiBar();
         }
 
         private void UpdateAutoTravelUguiBar()

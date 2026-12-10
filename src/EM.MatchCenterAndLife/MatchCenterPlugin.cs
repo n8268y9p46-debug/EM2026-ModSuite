@@ -264,6 +264,14 @@ namespace EM.MatchCenterAndLife
                 AiEcosystemEngine.PumpCallbacks();
                 LiveMatchDanmakuOverlay.Tick(Time.unscaledDeltaTime);
 
+                // Fast-path during 3D live match simulation: skip all Career-only UI/sidebar/overhaul/input ticks!
+                if (LiveMatchDanmakuOverlay.IsInLiveSimulationScene)
+                {
+                    if (LadderPugMatchModule.HasActivePugMatch)
+                        LadderPugMatchModule.Tick();
+                    return;
+                }
+
                 if (MatchCenterPlugin.MatchDetailPanel == null)
                     MatchCenterPlugin.MatchDetailPanel = new HltvMatchDetailPanel();
                 if (MatchCenterPlugin.ProLifeHub == null)

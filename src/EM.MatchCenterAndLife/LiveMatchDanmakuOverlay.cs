@@ -170,9 +170,11 @@ namespace EM.MatchCenterAndLife
             // Only the tiny top-right toggle pill receives raycasts; danmaku bullets are 100% click-through
             _canvasGo.AddComponent<GraphicRaycaster>();
 
-            // Upper-band click-through danmaku stage (keeps scoreboard & player HUD clear)
+            // Upper-band click-through danmaku stage on its own sub-Canvas so moving bullets
+            // never dirty or rebuild the LiveViewerPill (which has an Outline component).
             var stageGo = UiTheme.CreateRect("DanmakuStage", _canvasGo.transform,
                 new Vector2(0.16f, 0.62f), new Vector2(0.84f, 0.89f), Vector2.zero, Vector2.zero);
+            stageGo.AddComponent<Canvas>();
             stageGo.AddComponent<RectMask2D>();
             _stageRt = stageGo.GetComponent<RectTransform>();
 
@@ -239,7 +241,11 @@ namespace EM.MatchCenterAndLife
             catch { }
 
             if (_hudPillText != null)
-                _hudPillText.text = BuildHudPillLabel();
+            {
+                string nextPill = BuildHudPillLabel();
+                if (!string.Equals(_hudPillText.text, nextPill, StringComparison.Ordinal))
+                    _hudPillText.text = nextPill;
+            }
 
             // 1. Detect Map start / switch
             string mapId = "";
@@ -563,6 +569,7 @@ namespace EM.MatchCenterAndLife
         private static void AnimateBullets(float dt)
         {
             if (_stageRt == null) return;
+            if (_activeBullets.Count == 0 && (!_danmakuVisible || _pendingBullets.Count == 0)) return;
 
             if (_danmakuVisible && _pendingBullets.Count > 0)
             {

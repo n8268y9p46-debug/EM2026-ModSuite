@@ -3377,6 +3377,37 @@ namespace EM.ClubAndTourneySuite
             return false;
         }
 
+        private int _cachedSceneHandle = -1;
+        private bool _isMatchSceneCached;
+
+        private bool IsInMatchSceneCached()
+        {
+            try
+            {
+                var sc = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+                if (sc.handle != _cachedSceneHandle)
+                {
+                    _cachedSceneHandle = sc.handle;
+                    string name = sc.name ?? "";
+                    if (name.IndexOf("Main", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        name.IndexOf("Intro", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        name.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        _isMatchSceneCached = false;
+                    }
+                    else
+                    {
+                        _isMatchSceneCached =
+                            name.IndexOf("Simulation", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            name.IndexOf("Match", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            UnityEngine.Object.FindObjectOfType<SimulationMod>() != null;
+                    }
+                }
+                return _isMatchSceneCached;
+            }
+            catch { return false; }
+        }
+
         private void Update()
         {
             try
@@ -3411,6 +3442,10 @@ namespace EM.ClubAndTourneySuite
                         }
                     }
                 }
+
+                // Zero-cost fast-path during 3D live match simulation: skip all Career overlays, bio/flag sync & F9/GodPanel polling!
+                if (IsInMatchSceneCached())
+                    return;
 
                 LoadingCreditsModule.Tick(Time.unscaledDeltaTime);
                 if (_ui == null) _ui = new SuiteUguiPanel();

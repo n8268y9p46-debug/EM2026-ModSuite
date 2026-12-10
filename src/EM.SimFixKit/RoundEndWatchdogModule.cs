@@ -21,6 +21,9 @@ namespace EM.SimFixKit
         private static SimulationMod _cachedSim;
         private static SimUi _cachedUi;
         private static int _cachedSceneHandle = -1;
+        private static bool _isNonMatchScene;
+
+        internal static bool IsInActiveMatchScene => !_isNonMatchScene && _cachedSim != null;
 
         internal static void Tick(float unscaledDt)
         {
@@ -51,13 +54,15 @@ namespace EM.SimFixKit
                     _cachedSceneHandle = activeScene.handle;
                     _cachedSim = null;
                     _cachedUi = null;
+                    string scName = activeScene.name ?? "";
+                    _isNonMatchScene =
+                        scName.IndexOf("Main", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        scName.IndexOf("Intro", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        scName.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0;
                     ResetStall();
                 }
 
-                string sc = activeScene.name ?? "";
-                if (sc.IndexOf("Main", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    sc.IndexOf("Intro", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    sc.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (_isNonMatchScene)
                 {
                     ResetStall();
                     return;
@@ -71,14 +76,17 @@ namespace EM.SimFixKit
                     return;
                 }
 
-                // Never interfere when leaving match or map already finished
+                // Never interfere when leaving match
                 if (_cachedSim.leavingWatchedMatch)
                 {
                     ResetStall();
                     return;
                 }
-                try { if (_cachedSim.IsMapFinished()) { ResetStall(); return; } } catch { }
 
+                // Check mgr.IsRoundFinished FIRST!
+                // SimulationMod.IsMapFinished() calls UnityEngine.Debug.Log("Current score X:Y")
+                // on every invocation (full stack trace + synchronous Player.log flush), so NEVER
+                // call IsMapFinished() during normal live rounds!
                 SimManager mgr = null;
                 try { mgr = _cachedSim.Manager(); } catch { }
                 if (mgr == null || !mgr.IsRoundFinished)
@@ -102,6 +110,12 @@ namespace EM.SimFixKit
                 {
                     ResetStall();
                     return;
+                }
+
+                // Only check IsMapFinished() when we are actually in a potential post-round stall (> 5s)
+                if (_stallSeconds >= 5.0f)
+                {
+                    try { if (_cachedSim.IsMapFinished()) { ResetStall(); return; } } catch { }
                 }
 
                 // We are in a finished round with no pause menu, no tactics screen, and no stats screen!

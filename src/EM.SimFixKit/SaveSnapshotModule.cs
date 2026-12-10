@@ -43,6 +43,7 @@ namespace EM.SimFixKit
         {
             if (!SimFixKitPlugin.AutoSnapshotPerDay.Value || Time.realtimeSinceStartup < _nextPoll) return;
             _nextPoll = Time.realtimeSinceStartup + 2.5f;
+            if (RoundEndWatchdogModule.IsInActiveMatchScene) return;
             if (Volatile.Read(ref _captureInFlight) != 0) return;
             if (Time.realtimeSinceStartup < _nextAutoCapture) return;
             try
@@ -184,9 +185,14 @@ namespace EM.SimFixKit
         {
             SaveSnapshotModule.Poll();
             RoundEndWatchdogModule.Tick(Time.unscaledDeltaTime);
-            if (IsAnyInputFieldFocused()) return;
-            if (Input.GetKeyDown(SimFixKitPlugin.KeySnapshot.Value) && !IsInMatchSimulation()) SaveSnapshotModule.Snapshot();
-            if (Input.GetKeyDown(SimFixKitPlugin.KeyRestore.Value) && !IsInMatchSimulation()) SaveSnapshotModule.OnRestoreKey();
+
+            bool snapPressed = Input.GetKeyDown(SimFixKitPlugin.KeySnapshot.Value);
+            bool restorePressed = Input.GetKeyDown(SimFixKitPlugin.KeyRestore.Value);
+            if (!snapPressed && !restorePressed) return;
+            if (IsAnyInputFieldFocused() || IsInMatchSimulation()) return;
+
+            if (snapPressed) SaveSnapshotModule.Snapshot();
+            if (restorePressed) SaveSnapshotModule.OnRestoreKey();
         }
     }
 }

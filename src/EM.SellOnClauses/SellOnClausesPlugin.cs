@@ -55,9 +55,43 @@ namespace EM.SellOnClauses
             SellOnStateStore.CacheUnityPersistentPathOnMainThread();
         }
 
+        private int _cachedSceneHandle = -1;
+        private bool _isMatchSceneCached;
+
+        private bool IsInMatchSceneCached()
+        {
+            try
+            {
+                var sc = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+                if (sc.handle != _cachedSceneHandle)
+                {
+                    _cachedSceneHandle = sc.handle;
+                    string name = sc.name ?? "";
+                    if (name.IndexOf("Main", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        name.IndexOf("Intro", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        name.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        _isMatchSceneCached = false;
+                    }
+                    else
+                    {
+                        _isMatchSceneCached =
+                            name.IndexOf("Simulation", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            name.IndexOf("Match", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            UnityEngine.Object.FindObjectOfType<SimulationMod>() != null;
+                    }
+                }
+                return _isMatchSceneCached;
+            }
+            catch { return false; }
+        }
+
         private void Update()
         {
             if (SellOnConfig.Enabled == null || !SellOnConfig.Enabled.Value) return;
+
+            // Zero-cost fast-path during 3D live match simulation
+            if (IsInMatchSceneCached()) return;
 
             // 1. Drain any main-thread settlement actions (budget update + native inbox email)
             int safety = 0;

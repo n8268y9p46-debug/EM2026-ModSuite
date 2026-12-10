@@ -478,3 +478,18 @@
     - 持续超过 **11.5 秒**仍未切换时自动重置 `sim.startingNewRoundCo = false` 并调用 `sim.NextRound(0.1f)` 强制推进至下一回合；
     - 额外提供手动脱困快捷键 **`Ctrl + PageDown`** 随时立即触发。
 - **全量同步验证**：`EM.SimFixKit` `Release` 编译 `0` 警告 `0` 错误；已将本轮及上轮热键屏蔽涉及的全部 **5 个插件 DLL**（`EM.SimFixKit`、`HullRealizationSupplement`、`EM.ClubAndTourneySuite`、`HullSellOnClauses`、`HullMatchCenterAndLife`）同步至 `Release\` 与游戏插件目录，三端 SHA-256 全部一致。
+
+
+### 补充优化（2026-12-10 — 3D 实时比赛局内全套件帧率与卡顿深度优化）
+
+- **消除 `Player.log` 高频同步日志刷盘风暴**（[RoundEndWatchdogModule.cs](src/EM.SimFixKit/RoundEndWatchdogModule.cs)）：
+  - 诊断发现 `SimulationMod.IsMapFinished()` 每次调用都会触发 `UnityEngine.Debug.Log("Current score X:Y")`（附带完整堆栈采集与同步刷盘，单局累计 3,562 次）；现将 `IsMapFinished()` 严格后移至 `mgr.IsRoundFinished == true` 且疑似卡死超过 5 秒后才检测，正常对战期间 0 次调用，并按场景句柄缓存非比赛场景跳过逻辑。
+- **`EM.SimFixKit` 局内零开销化**（[SaveSnapshotModule.cs](src/EM.SimFixKit/SaveSnapshotModule.cs)）：
+  - 3D 实时比赛期间跳过 `SaveSnapshotModule.Poll()` 磁盘轮询；将 `Input.GetKeyDown` 判定提前至 `IsAnyInputFieldFocused()` 之前，消除每帧 `EventSystem.current` + `GetComponent` 跨 IL2CPP 开销。
+- **`EM.MatchCenterAndLife` 局内生涯模块全短路 + 弹幕 Canvas 批次隔离**（[MatchCenterPlugin.cs](src/EM.MatchCenterAndLife/MatchCenterPlugin.cs)、[LiveMatchDanmakuOverlay.cs](src/EM.MatchCenterAndLife/LiveMatchDanmakuOverlay.cs)）：
+  - 3D 比赛场景下在 `MatchCenterHost.Update()` 直接跳过所有生涯专属模块（`GlobalUiOverhaulModule`、`ModernSidebarAndTopBarModule`、`NativeShellIntegration`、`TransferEventWatcher`、`ProLifeHub` 及每帧输入框焦点检测），消除此前在局内每帧重复调用 `ResetSessionHandles()` / `HideCustomPagesOnly()` 的空转；
+  - 将 `DanmakuStage` 独立至子 `Canvas`，避免移动弹幕每帧牵连重绘带 `Outline` 的 `LiveViewerPill`；仅在观众数文本实际变化时更新 `_hudPillText.text`，无活跃弹幕时直接短路 `AnimateBullets`。
+- **其余 3 个插件局内零开销短路**（[ClubAndTourneyPlugin.cs](src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)、[ZhAndVrsPlugin.cs](src/EM.ZhAndVrsPatch/ZhAndVrsPlugin.cs)、[SellOnClausesPlugin.cs](src/EM.SellOnClauses/SellOnClausesPlugin.cs)）：
+  - `EM.ClubAndTourneySuite` 与 `EM.SellOnClauses` 按场景句柄缓存 3D 比赛状态，局内 `Update()` 直接 O(1) 返回，完全跳过生涯浮层、生物/国旗同步、GodPanel 轮询与二转存档检查；
+  - `EM.ZhAndVrsPatch` 在 `TMP_Text.set_text` 钩子入口对数字/计时器/金钱前缀（`0-9`、`$`、`+`、`-`）做 O(1) 首字符快筛，并跳过无活跃对话时的差旅栏检测。
+- **构建与同步状态**：5 个修改插件（`EM.SimFixKit`、`EM.ZhAndVrsPatch`、`EM.ClubAndTourneySuite`、`HullMatchCenterAndLife`、`HullSellOnClauses`）均已 `Release` 编译 `0` 警告 `0` 错误并同步至 `Release\`（因 `EsportsManager.exe` 运行中，待关闭游戏后同步至游戏插件目录）。
