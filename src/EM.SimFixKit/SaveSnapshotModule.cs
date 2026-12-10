@@ -165,12 +165,27 @@ namespace EM.SimFixKit
             return false;
         }
 
+        private static bool IsInMatchSimulation()
+        {
+            try
+            {
+                if (UnityEngine.Object.FindObjectOfType<SimulationMod>() != null)
+                    return true;
+                string sc = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name ?? "";
+                if (sc.IndexOf("Simulation", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    sc.IndexOf("Match", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            catch { }
+            return false;
+        }
+
         private void Update()
         {
             SaveSnapshotModule.Poll();
             if (IsAnyInputFieldFocused()) return;
-            if (Input.GetKeyDown(SimFixKitPlugin.KeySnapshot.Value)) SaveSnapshotModule.Snapshot();
-            if (Input.GetKeyDown(SimFixKitPlugin.KeyRestore.Value)) SaveSnapshotModule.OnRestoreKey();
+            if (Input.GetKeyDown(SimFixKitPlugin.KeySnapshot.Value) && !IsInMatchSimulation()) SaveSnapshotModule.Snapshot();
+            if (Input.GetKeyDown(SimFixKitPlugin.KeyRestore.Value) && !IsInMatchSimulation()) SaveSnapshotModule.OnRestoreKey();
         }
     }
 }

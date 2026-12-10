@@ -32,11 +32,28 @@ namespace EM.HullRealizationSupplement
             return false;
         }
 
+        private static bool IsInMatchSimulation()
+        {
+            try
+            {
+                if (UnityEngine.Object.FindObjectOfType<SimulationMod>() != null)
+                    return true;
+                string sc = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name ?? "";
+                if (sc.IndexOf("Simulation", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    sc.IndexOf("Match", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            catch { }
+            return false;
+        }
+
         private void Update()
         {
             try
             {
-                if (!IsAnyInputFieldFocused() && Input.GetKeyDown(SupplementConfig.DashboardHotkey.Value))
+                if (Input.GetKeyDown(SupplementConfig.DashboardHotkey.Value) &&
+                    !IsAnyInputFieldFocused() &&
+                    !IsInMatchSimulation())
                 {
                     _dashboard ??= new VrsSupplementDashboard();
                     _dashboard.Toggle();

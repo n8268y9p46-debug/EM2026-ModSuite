@@ -458,3 +458,13 @@
 - 修复 [generate_yearly_t1t2_logos.py](tools/generate_yearly_t1t2_logos.py) 中 `PGL Astana` 年份角标偏移且底色变平的问题：
   - 按 4× 放大精确校准圆角徽章坐标（`x=436..488, y=279..330`），用双线性插值完整还原原版左下亮黄到右上薄荷青的斜向渐变与圆角遮罩；
   - 保留 `2026` 原图不动，其余 2020–2036 年份使用匹配原版倾斜角度的细长斜体镂空 `'XX`，无年份兜底干净移除角标；已同步全部 18 张 PNG 至 `CustomAssets\Tournaments\` 与 `Release\` 整合包目录。
+
+### 补充修复（2026-12-10 — 3D 实时比赛局内自动屏蔽 F4/F7/F8/F9/F10 面板热键，消除与手控 F1–F10 选人冲突）
+
+- 为全部 5 个生涯面板/工具插件增加 `IsInMatchSimulation()` 零帧开销守卫（仅在按下对应热键时检测 `SimulationMod` 与比赛场景），在 3D 实时比赛局内完全屏蔽热键触发，彻底消除与 `EM2026 Player Control` 的 `F1–F10` 选人键冲突：
+  - `EM.HullRealizationSupplement`（`F10` VRS 仪表盘，[VrsSupplementUi.cs](src/EM.HullRealizationSupplement/VrsSupplementUi.cs)）
+  - `EM.ClubAndTourneySuite`（`F9` 综合控制面板，[ClubAndTourneyPlugin.cs](src/EM.ClubAndTourneySuite/ClubAndTourneyPlugin.cs)）
+  - `EM.SimFixKit`（`F7`/`F8` 快照与回档，[SaveSnapshotModule.cs](src/EM.SimFixKit/SaveSnapshotModule.cs)）
+  - `EM.SellOnClauses`（`F4` 二转条款面板，[SellOnClausesPlugin.cs](src/EM.SellOnClauses/SellOnClausesPlugin.cs)）
+  - `EM.MatchCenterAndLife`（`F7` CSTV 生态中心，[MatchCenterPlugin.cs](src/EM.MatchCenterAndLife/MatchCenterPlugin.cs)）
+- 全部 5 个插件 `Release` 编译均为 `0` 警告 `0` 错误，已更新全部 `Release\` 目录（因 `EsportsManager.exe` 运行中，待关闭游戏后同步至游戏目录）。

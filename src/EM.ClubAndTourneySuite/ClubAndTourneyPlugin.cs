@@ -3362,6 +3362,21 @@ namespace EM.ClubAndTourneySuite
             return false;
         }
 
+        private static bool IsInMatchSimulation()
+        {
+            try
+            {
+                if (UnityEngine.Object.FindObjectOfType<SimulationMod>() != null)
+                    return true;
+                string sc = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name ?? "";
+                if (sc.IndexOf("Simulation", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    sc.IndexOf("Match", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            catch { }
+            return false;
+        }
+
         private void Update()
         {
             try
@@ -3412,7 +3427,9 @@ namespace EM.ClubAndTourneySuite
                     }
                 }
 
-                if (!IsAnyInputFieldFocused() && GodPanelBridgeModule.CheckKeyDownBypassingGodPanel(SuiteConfig.PanelHotkey.Value))
+                if (GodPanelBridgeModule.CheckKeyDownBypassingGodPanel(SuiteConfig.PanelHotkey.Value) &&
+                    !IsAnyInputFieldFocused() &&
+                    !IsInMatchSimulation())
                 {
                     _ui.ToggleMainPanel();
                 }

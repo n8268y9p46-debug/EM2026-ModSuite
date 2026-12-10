@@ -313,7 +313,9 @@ namespace EM.MatchCenterAndLife
                         if (NativeShellIntegration.IsAnyCustomScreenOpen)
                             NativeShellIntegration.CloseCurrentCustomScreen();
                     }
-                    else if (Input.GetKeyDown(MatchCenterConfig.HubHotkey.Value))
+                    else if (Input.GetKeyDown(MatchCenterConfig.HubHotkey.Value) &&
+                             !LiveMatchDanmakuOverlay.IsInLiveSimulationScene &&
+                             UnityEngine.Object.FindObjectOfType<SimulationMod>() == null)
                     {
                         NativeShellIntegration.ToggleCstvHub();
                     }

@@ -81,12 +81,27 @@ namespace EM.SellOnClauses
                 }
             }
 
-            // 3. Hotkey toggle for Sell-On Overview Panel (guarded against TMP_InputField focus)
+            // 3. Hotkey toggle for Sell-On Overview Panel (guarded against TMP_InputField focus & 3D live match)
             var hotkey = SellOnConfig.PanelHotkey != null ? SellOnConfig.PanelHotkey.Value : KeyCode.F4;
-            if (hotkey != KeyCode.None && Input.GetKeyDown(hotkey) && !IsTypingInInputField())
+            if (hotkey != KeyCode.None && Input.GetKeyDown(hotkey) && !IsTypingInInputField() && !IsInMatchSimulation())
             {
                 SellOnOverviewPanel.Toggle();
             }
+        }
+
+        private static bool IsInMatchSimulation()
+        {
+            try
+            {
+                if (UnityEngine.Object.FindObjectOfType<SimulationMod>() != null)
+                    return true;
+                string sc = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name ?? "";
+                if (sc.IndexOf("Simulation", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    sc.IndexOf("Match", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            catch { }
+            return false;
         }
 
         private static bool IsTypingInInputField()
