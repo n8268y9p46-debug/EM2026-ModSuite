@@ -35,6 +35,9 @@ namespace EM.SimFixKit
         internal static ConfigEntry<KeyCode> KeySnapshot;
         internal static ConfigEntry<KeyCode> KeyRestore;
 
+        // ---- Round-end freeze watchdog ----
+        internal static ConfigEntry<bool> EnableRoundEndWatchdog;
+
         public override void Load()
         {
             _log = Log;
@@ -51,6 +54,7 @@ namespace EM.SimFixKit
             SnapshotKeepCount = Config.Bind("Save", "SnapshotKeepCount", 30, "maximum regular snapshots kept per save slot (minimum 1)");
             KeySnapshot = Config.Bind("Save", "KeySnapshot", KeyCode.F7, "manual snapshot key");
             KeyRestore = Config.Bind("Save", "KeyRestore", KeyCode.F8, "restore snapshot key (press twice within 5s to confirm)");
+            EnableRoundEndWatchdog = Config.Bind("MatchWatchdog", "EnableRoundEndWatchdog", true, "automatically rescue stalled post-round transitions (>7s gentle / >11.5s NextRound; manual Ctrl+PageDown)");
 
             try
             {

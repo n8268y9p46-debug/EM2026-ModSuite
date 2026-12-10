@@ -183,6 +183,7 @@ namespace EM.SimFixKit
         private void Update()
         {
             SaveSnapshotModule.Poll();
+            RoundEndWatchdogModule.Tick(Time.unscaledDeltaTime);
             if (IsAnyInputFieldFocused()) return;
             if (Input.GetKeyDown(SimFixKitPlugin.KeySnapshot.Value) && !IsInMatchSimulation()) SaveSnapshotModule.Snapshot();
             if (Input.GetKeyDown(SimFixKitPlugin.KeyRestore.Value) && !IsInMatchSimulation()) SaveSnapshotModule.OnRestoreKey();

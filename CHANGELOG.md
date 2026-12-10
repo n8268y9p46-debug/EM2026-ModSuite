@@ -468,3 +468,13 @@
   - `EM.SellOnClauses`（`F4` 二转条款面板，[SellOnClausesPlugin.cs](src/EM.SellOnClauses/SellOnClausesPlugin.cs)）
   - `EM.MatchCenterAndLife`（`F7` CSTV 生态中心，[MatchCenterPlugin.cs](src/EM.MatchCenterAndLife/MatchCenterPlugin.cs)）
 - 全部 5 个插件 `Release` 编译均为 `0` 警告 `0` 错误，已更新全部 `Release\` 目录（因 `EsportsManager.exe` 运行中，待关闭游戏后同步至游戏目录）。
+
+### 补充更新（2026-12-10 — 新增 3D 局内回合末卡死自动看门狗与手动脱困热键，并同步全部 5 个插件）
+
+- **零 Hook 回合末卡死看门狗**（[RoundEndWatchdogModule.cs](src/EM.SimFixKit/RoundEndWatchdogModule.cs)、[SimFixKitPlugin.cs](src/EM.SimFixKit/SimFixKitPlugin.cs)、[SaveSnapshotModule.cs](src/EM.SimFixKit/SaveSnapshotModule.cs)）：
+  - 在 `EM.SimFixKit` 新增 `RoundEndWatchdogModule`（配置 `[MatchWatchdog] EnableRoundEndWatchdog = true`），不挂任何 `SimulationMod` / `SimManager` Hook，每 `0.5s` 轻量巡检 3D 比赛状态：
+    - 当 `mgr.IsRoundFinished == true` 且玩家未打开 Esc 暂停菜单、下回合战术页与赛后统计页时开始计时；
+    - 持续超过 **7 秒**自动执行温和脱困（恢复 `Time.timeScale = 1f`、清理卡住的 `CancelFastForwardToEndRoundFinished()`）；
+    - 持续超过 **11.5 秒**仍未切换时自动重置 `sim.startingNewRoundCo = false` 并调用 `sim.NextRound(0.1f)` 强制推进至下一回合；
+    - 额外提供手动脱困快捷键 **`Ctrl + PageDown`** 随时立即触发。
+- **全量同步验证**：`EM.SimFixKit` `Release` 编译 `0` 警告 `0` 错误；已将本轮及上轮热键屏蔽涉及的全部 **5 个插件 DLL**（`EM.SimFixKit`、`HullRealizationSupplement`、`EM.ClubAndTourneySuite`、`HullSellOnClauses`、`HullMatchCenterAndLife`）同步至 `Release\` 与游戏插件目录，三端 SHA-256 全部一致。
