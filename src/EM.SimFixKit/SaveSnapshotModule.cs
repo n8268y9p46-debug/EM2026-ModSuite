@@ -75,10 +75,15 @@ namespace EM.SimFixKit
             }
 
             string career;
+            string metadataHash;
             int keep = SimFixKitPlugin.SnapshotKeepCount.Value;
             try
             {
+                string metadata = Path.Combine(_saveRoot, slot, "SlotMeta.mpack");
+                metadataHash = SlotSnapshotStore.Hash(metadata);
                 career = Career(slot);
+                if (metadataHash != SlotSnapshotStore.Hash(metadata))
+                    throw new IOException("Slot metadata changed while reading career.");
             }
             catch (Exception ex)
             {
@@ -87,15 +92,17 @@ namespace EM.SimFixKit
                 return;
             }
 
-            _observedSlot = slot;
-            _observedWrite = stamp;
             if (!manual) _nextAutoCapture = Time.realtimeSinceStartup + 25f;
 
             Task.Run(() =>
             {
                 try
                 {
-                    if (_store.Capture(slot, keep, manual, career))
+                    bool created = _store.Capture(slot, keep, manual, career, metadataHash);
+                    // Poll reads these only after the interlocked completion below.
+                    _observedSlot = slot;
+                    _observedWrite = stamp;
+                    if (created)
                         SimFixKitPlugin._log.LogInfo("[SimFixKit][Save] Complete snapshot saved (async) for " + slot);
                 }
                 catch (Exception ex)

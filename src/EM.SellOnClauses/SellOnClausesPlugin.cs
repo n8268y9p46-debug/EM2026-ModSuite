@@ -57,6 +57,8 @@ namespace EM.SellOnClauses
 
         private int _cachedSceneHandle = -1;
         private bool _isMatchSceneCached;
+        private bool _isKnownNonMatchScene;
+        private float _nextSimProbeTime;
 
         private bool IsInMatchSceneCached()
         {
@@ -67,9 +69,11 @@ namespace EM.SellOnClauses
                 {
                     _cachedSceneHandle = sc.handle;
                     string name = sc.name ?? "";
-                    if (name.IndexOf("Main", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    _isKnownNonMatchScene =
+                        name.IndexOf("Main", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         name.IndexOf("Intro", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        name.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0)
+                        name.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (_isKnownNonMatchScene)
                     {
                         _isMatchSceneCached = false;
                     }
@@ -79,7 +83,15 @@ namespace EM.SellOnClauses
                             name.IndexOf("Simulation", StringComparison.OrdinalIgnoreCase) >= 0 ||
                             name.IndexOf("Match", StringComparison.OrdinalIgnoreCase) >= 0 ||
                             UnityEngine.Object.FindObjectOfType<SimulationMod>() != null;
+                        _nextSimProbeTime = Time.unscaledTime + 1.0f;
                     }
+                }
+                else if (!_isMatchSceneCached && !_isKnownNonMatchScene && Time.unscaledTime >= _nextSimProbeTime)
+                {
+                    // Re-probe lazily instantiated SimulationMod so we don't stay permanently cached false
+                    _nextSimProbeTime = Time.unscaledTime + 1.0f;
+                    if (UnityEngine.Object.FindObjectOfType<SimulationMod>() != null)
+                        _isMatchSceneCached = true;
                 }
                 return _isMatchSceneCached;
             }
@@ -99,6 +111,7 @@ namespace EM.SellOnClauses
             {
                 SellOnHooks.ExecuteMainThreadSettlement(act);
             }
+            SellOnHooks.DrainDeferredDeactivationsOnMainThread();
 
             // 2. Periodic career sync & day-change stale clause pruning
             if (Time.unscaledTime >= _nextMaintenanceTime)

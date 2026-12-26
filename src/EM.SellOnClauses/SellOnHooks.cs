@@ -13,6 +13,62 @@ namespace EM.SellOnClauses
         [ThreadStatic]
         private static List<(ContractOffer Offer, int OriginalFee)> _replyFeeOverrides;
 
+        private struct DeferredDeactivation
+        {
+            public string OfferId;
+            public string UserId;
+            public string TeamInput;
+            public string TeamOutput;
+            public long EnqueuedTicksUtc;
+        }
+
+        private static readonly System.Collections.Concurrent.ConcurrentQueue<DeferredDeactivation> _deferredDeactivations = new();
+
+        internal static void DrainDeferredDeactivationsOnMainThread()
+        {
+            long nowTicks = DateTime.UtcNow.Ticks;
+            long delayTicks = TimeSpan.FromSeconds(2.0).Ticks;
+            int count = _deferredDeactivations.Count;
+            for (int i = 0; i < count; i++)
+            {
+                if (!_deferredDeactivations.TryPeek(out var item)) break;
+                if (nowTicks - item.EnqueuedTicksUtc < delayTicks) break;
+                if (_deferredDeactivations.TryDequeue(out var ready))
+                {
+                    try
+                    {
+                        SellOnStateStore.RemovePendingOffer(ready.OfferId, ready.UserId, ready.TeamInput, ready.TeamOutput);
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private static void RestoreOfferFeeIfOverridden(ContractOffer offer)
+        {
+            var list = _replyFeeOverrides;
+            if (list == null || offer == null) return;
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var entry = list[i];
+                if (entry.Offer == null) continue;
+                bool same = ReferenceEquals(entry.Offer, offer) ||
+                    (!string.IsNullOrWhiteSpace(offer.Id) && string.Equals(entry.Offer.Id, offer.Id, StringComparison.Ordinal));
+                if (same)
+                {
+                    try { offer.TransferPrice = entry.OriginalFee; } catch { }
+                    try { entry.Offer.TransferPrice = entry.OriginalFee; } catch { }
+                    list.RemoveAt(i);
+                }
+            }
+        }
+
+        private static void RestoreOfferFeeBeforeCompletion_Prefix(ContractOffer __0)
+        {
+            if (__0 != null)
+                RestoreOfferFeeIfOverridden(__0);
+        }
+
         public static void Apply(Harmony harmony)
         {
             // 1. User initiates/updates buying offer
@@ -25,22 +81,26 @@ namespace EM.SellOnClauses
             PatchMethod(harmony, typeof(ContractEngine), "SendUserCounterTransferOfferAsSeller",
                 prefix: nameof(SendUserCounterAsSeller_Prefix));
 
-            // 3. AI reply evaluation (temporary effective-cash shift + guaranteed restore in Finalizer)
+            // 3. AI reply evaluation (temporary effective-cash shift + immediate restore on acceptance & Finalizer)
             PatchMethod(harmony, typeof(ContractEngine), "TickDueTransferOfferReplies",
                 prefix: nameof(TickDueTransferOfferReplies_Prefix),
                 finalizer: nameof(TickDueTransferOfferReplies_Finalizer));
 
-            // 4. Transfer completion & secondary resale settlement (idempotent across all entry points)
+            // 4. Transfer completion & secondary resale settlement (Prefix restores real origFee BEFORE game deducts cash/sends mail!)
             PatchMethod(harmony, typeof(ContractEngine), "AddToTransfer",
+                prefix: nameof(RestoreOfferFeeBeforeCompletion_Prefix),
                 postfix: nameof(OnOfferFinalized_Postfix));
             PatchMethod(harmony, typeof(ContractEngine), "CommitSellerSideAgreement",
+                prefix: nameof(RestoreOfferFeeBeforeCompletion_Prefix),
                 postfix: nameof(OnOfferFinalized_Postfix));
             PatchMethod(harmony, typeof(ContractEngine), "SendPlayerTransferConfirmationEmail",
+                prefix: nameof(RestoreOfferFeeBeforeCompletion_Prefix),
                 postfix: nameof(OnOfferFinalized_Postfix));
             PatchMethod(harmony, typeof(ContractEngine), "CreateNewContractPlayer",
+                prefix: nameof(RestoreOfferFeeBeforeCompletion_Prefix),
                 postfix: nameof(OnOfferFinalized_Postfix));
 
-            // 5. Offer deactivated / cancelled -> clean pending offer
+            // 5. Offer deactivated / cancelled -> deferred clean of pending offer (avoids racing ahead of completion)
             PatchMethod(harmony, typeof(ContractEngine), "DeactivatedOffer",
                 postfix: nameof(DeactivatedOffer_Postfix));
 
@@ -191,6 +251,8 @@ namespace EM.SellOnClauses
 
             try
             {
+                var index = SellOnStateStore.GetPendingIndex();
+                if (index == null) return;
                 var offers = DataOffers.TransferOffers;
                 if (offers == null || offers.Count == 0) return;
 
@@ -200,7 +262,7 @@ namespace EM.SellOnClauses
                     ContractOffer offer = snapshot[i];
                     if (offer == null || offer.IsStaffDeal || offer.TypeContract != TypeContract.FULLTIME) continue;
 
-                    var pending = SellOnStateStore.FindPendingOffer(offer.Id, offer.UserId, offer.TeamInput, offer.TeamOutput);
+                    var pending = index.Find(offer.Id, offer.UserId, offer.TeamInput, offer.TeamOutput);
                     if (pending == null || pending.Percent <= 0) continue;
 
                     // Sync real OfferId once created
@@ -208,6 +270,8 @@ namespace EM.SellOnClauses
                     {
                         pending.OfferId = offer.Id;
                         SellOnStateStore.UpsertPendingOffer(pending);
+                        index = SellOnStateStore.GetPendingIndex();
+                        if (index == null) break;
                     }
 
                     DataPlayer dp = ResolvePlayer(offer.User, offer.UserId);
@@ -283,8 +347,15 @@ namespace EM.SellOnClauses
             if (__0 == null) return;
             try
             {
-                // Only clean if it wasn't finalized into a transfer; if finalized, ConsumePendingOffer already removed it
-                SellOnStateStore.RemovePendingOffer(__0.Id, __0.UserId, __0.TeamInput, __0.TeamOutput);
+                // Defer pending-offer cleanup so a synchronous transfer completion can promote it first
+                _deferredDeactivations.Enqueue(new DeferredDeactivation
+                {
+                    OfferId = __0.Id ?? "",
+                    UserId = __0.UserId ?? "",
+                    TeamInput = __0.TeamInput ?? "",
+                    TeamOutput = __0.TeamOutput ?? "",
+                    EnqueuedTicksUtc = DateTime.UtcNow.Ticks
+                });
             }
             catch { }
         }
@@ -293,6 +364,7 @@ namespace EM.SellOnClauses
         {
             if (offer == null || offer.IsStaffDeal) return;
             if (offer.TypeContract != TypeContract.FULLTIME) return;
+            RestoreOfferFeeIfOverridden(offer);
 
             string playerId = offer.UserId ?? "";
             if (string.IsNullOrWhiteSpace(playerId) && offer.User != null)
@@ -435,15 +507,30 @@ namespace EM.SellOnClauses
                         }
                     }
 
-                    // Debit seller (holder who just sold the player)
+                    // Debit seller (holder who just sold the player) with >= 0 floor clamp
                     if (userIsPayer)
                     {
                         try
                         {
-                            if (DataTeam.IsUserAcademy(ResolveTeam(act.SellerTeamId)))
-                                DataFinances.AddBudget(DataFinances.Academy, BudgetType.TRANSFER, -act.PayoutAmount);
+                            var sellerTeam = ResolveTeam(act.SellerTeamId);
+                            if (DataTeam.IsUserAcademy(sellerTeam))
+                            {
+                                int curAcad = sellerTeam != null ? Math.Max(0, sellerTeam.TransferBudget) : Math.Max(0, DataFinances.TransferBudget);
+                                int debit = Math.Min(act.PayoutAmount, curAcad);
+                                if (debit > 0)
+                                    DataFinances.AddBudget(DataFinances.Academy, BudgetType.TRANSFER, -debit);
+                                if (sellerTeam != null && sellerTeam.TransferBudget < 0)
+                                    sellerTeam.TransferBudget = 0;
+                            }
                             else
-                                DataFinances.AddBudget(BudgetType.TRANSFER, -act.PayoutAmount);
+                            {
+                                int curMain = Math.Max(0, DataFinances.TransferBudget);
+                                int debit = Math.Min(act.PayoutAmount, curMain);
+                                if (debit > 0)
+                                    DataFinances.AddBudget(BudgetType.TRANSFER, -debit);
+                                if (DataFinances.TransferBudget < 0)
+                                    DataFinances.TransferBudget = 0;
+                            }
                         }
                         catch
                         {
@@ -523,6 +610,24 @@ namespace EM.SellOnClauses
             }
         }
 
+        private static bool AreSameClub(string teamAId, string teamBId)
+        {
+            if (string.IsNullOrWhiteSpace(teamAId) || string.IsNullOrWhiteSpace(teamBId)) return false;
+            if (string.Equals(teamAId, teamBId, StringComparison.Ordinal)) return true;
+            try
+            {
+                if (IsUserControlledTeam(teamAId) && IsUserControlledTeam(teamBId)) return true;
+                var teamA = ResolveTeam(teamAId);
+                var teamB = ResolveTeam(teamBId);
+                var acadA = teamA?.GetAcademyTeam();
+                if (acadA != null && string.Equals(acadA.Id, teamBId, StringComparison.Ordinal)) return true;
+                var acadB = teamB?.GetAcademyTeam();
+                if (acadB != null && string.Equals(acadB.Id, teamAId, StringComparison.Ordinal)) return true;
+            }
+            catch { }
+            return false;
+        }
+
         internal static void PruneExpiredClausesOnMainThread()
         {
             try
@@ -533,9 +638,13 @@ namespace EM.SellOnClauses
                     if (player == null) return true;
                     string curTeam = "";
                     try { curTeam = player.TeamId ?? ""; } catch { }
-                    // If player became free agent or retired (no longer at holder club and wasn't sold for a fee)
+                    string loanParent = "";
+                    try { loanParent = player.Contract?.LoanParentTeamId ?? ""; } catch { }
+                    // Keep clause if player is still at same club (main/academy) or temporarily loaned out from holder club
+                    if (!string.IsNullOrWhiteSpace(loanParent) && AreSameClub(loanParent, clause.HolderTeamId))
+                        return false;
                     if (string.IsNullOrWhiteSpace(curTeam)) return true;
-                    if (!string.Equals(curTeam, clause.HolderTeamId, StringComparison.Ordinal)) return true;
+                    if (!AreSameClub(curTeam, clause.HolderTeamId)) return true;
                     return false;
                 });
             }

@@ -875,13 +875,20 @@ namespace EM.MatchCenterAndLife
             try
             {
                 var mw = MainWindows.Instance;
-                var squad = mw != null && mw._squad != null ? mw._squad.TryCast<SquadWindow>() : null;
+                // A parked squad can still be activeInHierarchy. Check navigation first.
+                if (IsAnyCustomScreenOpen || mw == null ||
+                    !string.Equals(mw.CurrentWindowName, "squad", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (_squadMeetingBtnGo != null && _squadMeetingBtnGo.activeSelf)
+                        _squadMeetingBtnGo.SetActive(false);
+                    return;
+                }
+                var squad = mw._squad != null ? mw._squad.TryCast<SquadWindow>() : null;
                 string myTeamId = GlobalValues.TeamId ?? "";
                 string pageTeamId = squad != null ? (squad.PageTeamId ?? squad._teamId ?? "") : "";
                 bool isOwnSquad = !string.IsNullOrEmpty(myTeamId) &&
                                   (string.IsNullOrEmpty(pageTeamId) || string.Equals(pageTeamId, myTeamId, StringComparison.OrdinalIgnoreCase));
-                if (IsAnyCustomScreenOpen || mw == null || squad == null || !squad.gameObject.activeInHierarchy ||
-                    !isOwnSquad || !string.Equals(mw.CurrentWindowName, "squad", StringComparison.OrdinalIgnoreCase))
+                if (squad == null || !squad.gameObject.activeInHierarchy || !isOwnSquad)
                 {
                     if (_squadMeetingBtnGo != null && _squadMeetingBtnGo.activeSelf)
                         _squadMeetingBtnGo.SetActive(false);
@@ -906,7 +913,9 @@ namespace EM.MatchCenterAndLife
                 }
                 if (!_squadMeetingBtnGo.activeSelf)
                     _squadMeetingBtnGo.SetActive(true);
-                _squadMeetingBtnGo.transform.SetAsLastSibling();
+                var buttonTransform = _squadMeetingBtnGo.transform;
+                if (buttonTransform.GetSiblingIndex() != parent.childCount - 1)
+                    buttonTransform.SetAsLastSibling();
             }
             catch { }
         }

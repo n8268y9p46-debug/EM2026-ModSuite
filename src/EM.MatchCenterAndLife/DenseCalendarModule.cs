@@ -155,6 +155,7 @@ namespace EM.MatchCenterAndLife
                 }
 
                 var allTeams = GetAllTeamsSafe();
+                var active = ProLifeEngine.GetActiveTournamentsSafe();
                 bool addedAny = false;
 
                 for (int i = 0; i < allTeams.Count; i++)
@@ -162,7 +163,7 @@ namespace EM.MatchCenterAndLife
                     var team = allTeams[i];
                     if (team == null || string.IsNullOrEmpty(team.Id)) continue;
                     if (existingIds.Contains(team.Id)) continue;
-                    if (!IsAiTeamEligibleForOnlineFill(team, target)) continue;
+                    if (!IsAiTeamEligibleForOnlineFill(team, target, active)) continue;
 
                     __result.Add(team);
                     existingIds.Add(team.Id);
@@ -330,7 +331,7 @@ namespace EM.MatchCenterAndLife
             }
         }
 
-        public static bool CanTeamEnterEvent(string teamId, DataTournament target, out string blockReason)
+        public static bool CanTeamEnterEvent(string teamId, DataTournament target, out string blockReason, List<DataTournament> active = null)
         {
             blockReason = "";
             if (string.IsNullOrEmpty(teamId) || target == null)
@@ -340,7 +341,7 @@ namespace EM.MatchCenterAndLife
             }
 
             int maxOnline = Math.Clamp(MatchCenterConfig.MaxTeamConcurrentOnline.Value, 1, 3);
-            var active = ProLifeEngine.GetActiveTournamentsSafe();
+            active ??= ProLifeEngine.GetActiveTournamentsSafe();
             int overlappingOnline = 0;
 
             for (int i = 0; i < active.Count; i++)
@@ -1343,7 +1344,7 @@ namespace EM.MatchCenterAndLife
             return worstId;
         }
 
-        private static bool IsAiTeamEligibleForOnlineFill(DataTeam team, DataTournament target)
+        private static bool IsAiTeamEligibleForOnlineFill(DataTeam team, DataTournament target, List<DataTournament> active)
         {
             if (team == null || string.IsNullOrEmpty(team.Id)) return false;
             if (DataTeam.IsOwnedByUser(team.Id)) return false;
@@ -1354,7 +1355,7 @@ namespace EM.MatchCenterAndLife
                 if (!TournamentEngine.IsAutoFillEligible(team)) return false;
             }
             catch { }
-            return CanTeamEnterEvent(team.Id, target, out _);
+            return CanTeamEnterEvent(team.Id, target, out _, active);
         }
 
         private static bool HasFiveFieldablePlayers(DataTeam team)

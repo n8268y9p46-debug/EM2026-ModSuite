@@ -42,6 +42,13 @@ namespace EM.MatchCenterAndLife
 
             var harmony = new Harmony("com.hull.matchcenterlife");
             UiClickRouter.Initialize(harmony);
+            if (MatchCenterConfig.DisablePageParking.Value)
+            {
+                foreach (var item in MatchCenterConfig.ParkingExceptions.Value.Split(','))
+                    if (!string.IsNullOrWhiteSpace(item)) ParkingAllowed.Add(item.Trim());
+                PatchSafe(harmony, typeof(MainWindows), nameof(MainWindows.CanPark),
+                    postfix: nameof(OnCanParkPostfix));
+            }
 
             // Defer career/match hooks until after Unity opens the Intro/MainMenu window;
             // flushed synchronously if a Career scene loads early.
@@ -103,6 +110,30 @@ namespace EM.MatchCenterAndLife
                 ProLifeHub?.ResetSessionState();
             }
             catch { }
+        }
+
+        // Let the original navigation code handle closing, animation and reopening.
+        private static readonly System.Collections.Generic.HashSet<string> ParkingAllowed =
+            new(StringComparer.OrdinalIgnoreCase);
+        private static bool _loggedParking;
+        private static readonly System.Collections.Generic.HashSet<string> LoggedExceptions = new();
+        private static void OnCanParkPostfix(Windows __0, ref bool __result)
+        {
+            if (!__result || __0 == null) return;
+            if (ParkingAllowed.Count > 0)
+            {
+                var page = __0.GetIl2CppType().Name;
+                if (ParkingAllowed.Contains(page))
+                {
+                    if (LoggedExceptions.Add(page))
+                        LogSource?.LogInfo($"[HullMatchCenter] Allowed native page parking for {page}.");
+                    return;
+                }
+            }
+            __result = false;
+            if (_loggedParking) return;
+            _loggedParking = true;
+            LogSource?.LogInfo("[HullMatchCenter] Prevented native page parking.");
         }
 
         private static void PatchSafe(Harmony harmony, Type t, string method, string prefix = null, string postfix = null)

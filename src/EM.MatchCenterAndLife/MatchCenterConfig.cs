@@ -13,6 +13,9 @@ namespace EM.MatchCenterAndLife
 
         public static bool ApiKeyNeedsReentry { get; private set; }
         // Global UI style overhaul (deep purple-indigo modern esports theme across the entire game)
+        public static ConfigEntry<bool> DisablePageParking;
+        public static ConfigEntry<string> ParkingExceptions;
+        public static ConfigEntry<bool> HideCareer3dBackground;
         public static ConfigEntry<bool> EnableGlobalUiOverhaul;
         public static ConfigEntry<string> UiThemeBaseHex;
         public static ConfigEntry<string> UiThemeAccentMode;
@@ -55,6 +58,12 @@ namespace EM.MatchCenterAndLife
 
         public static void Bind(ConfigFile config)
         {
+            DisablePageParking = config.Bind("Performance", "DisablePageParking", true,
+                "Use normal shutdown except for ParkingExceptions. False restores native parking. Restart after changing.");
+            ParkingExceptions = config.Bind("Performance", "ParkingExceptions", "SquadWindow",
+                "Comma-separated native types allowed to park when the game permits. Empty disables all parking. Restart after changing. Options: SquadWindow, SquadStaffWindow, HomeWindow_rd2, InboxWindow, Player, ShopWindow_v2, Tournaments.");
+            HideCareer3dBackground = config.Bind("Performance", "HideCareer3dBackground", true,
+                "Suspend 3dBg on 2D career pages even when the global theme is disabled.");
             EnableGlobalUiOverhaul = config.Bind("Theme", "EnableGlobalUiOverhaul", true,
                 "Overhaul the entire game UI into the modern deep purple-indigo style (backdrop, grouped sidebar, top bar, continue button, and vanilla pages/popups).");
             UiThemeBaseHex = config.Bind("Theme", "BaseHex", "10124A",

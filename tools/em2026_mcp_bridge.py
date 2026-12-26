@@ -7,19 +7,49 @@ HTTP/JSON-RPC server running inside Esports Manager 2026 on 127.0.0.1:27499.
 Usage (CLI):
   python em2026_mcp_bridge.py health
   python em2026_mcp_bridge.py snapshot
-  python em2026_mcp_bridge.py dump-all
+  python em2026_mcp_bridge.py flush
   python em2026_mcp_bridge.py teams --female
   python em2026_mcp_bridge.py mcp   (runs JSON-RPC MCP stdio server)
 """
 import argparse
+import configparser
 import json
 import os
+from pathlib import Path
 import sys
 import urllib.parse
 import urllib.request
 
 BASE_URL = os.environ.get("EM2026_BRIDGE_URL", "http://127.0.0.1:27499").rstrip("/")
-TOKEN = os.environ.get("EM2026_BRIDGE_TOKEN", "")
+TOKEN = os.environ.get("EM2026_BRIDGE_TOKEN", "").strip()
+
+_DEFAULT_CFG_CANDIDATES = (
+    Path(r"D:\SteamLibrary\steamapps\common\Esports Manager 2026\BepInEx\config\com.esportsmanager.modkit.aibridgeprobe.cfg"),
+    Path(r"C:\Program Files (x86)\Steam\steamapps\common\Esports Manager 2026\BepInEx\config\com.esportsmanager.modkit.aibridgeprobe.cfg"),
+)
+
+
+def resolve_token() -> str:
+    env_tok = os.environ.get("EM2026_BRIDGE_TOKEN", "").strip() or TOKEN
+    if env_tok:
+        return env_tok
+    candidates = []
+    cfg_env = os.environ.get("EM2026_BRIDGE_CFG", "").strip()
+    if cfg_env:
+        candidates.append(Path(cfg_env))
+    candidates.extend(_DEFAULT_CFG_CANDIDATES)
+    for cfg_path in candidates:
+        if not cfg_path.is_file():
+            continue
+        try:
+            cp = configparser.ConfigParser(interpolation=None)
+            cp.read(cfg_path, encoding="utf-8-sig")
+            val = cp.get("Bridge", "AuthToken", fallback="").strip()
+            if val:
+                return val
+        except Exception:
+            continue
+    return ""
 
 
 def call_bridge(path: str, method: str = "GET", params: dict | None = None):
@@ -29,8 +59,9 @@ def call_bridge(path: str, method: str = "GET", params: dict | None = None):
         if q:
             url += "?" + q
     req = urllib.request.Request(url, method=method)
-    if TOKEN:
-        req.add_header("X-EM-Token", TOKEN)
+    tok = resolve_token()
+    if tok:
+        req.add_header("X-EM-Token", tok)
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
@@ -77,7 +108,20 @@ def run_mcp_stdio():
         raw = raw.strip()
         if not raw:
             continue
-        req = json.loads(raw)
+        try:
+            req = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            out = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}}
+            sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if not isinstance(req, dict):
+            out = {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
+            sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+        if "id" not in req:
+            continue
         rid = req.get("id")
         method = req.get("method", "")
         params = req.get("params") or {}
@@ -89,8 +133,6 @@ def run_mcp_stdio():
             elif method == "tools/call":
                 data = invoke_tool(params["name"], params.get("arguments") or {})
                 res = {"content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False, indent=2)}]}
-            elif method == "notifications/initialized":
-                continue
             else:
                 res = {}
             out = {"jsonrpc": "2.0", "id": rid, "result": res}

@@ -3035,8 +3035,45 @@ namespace EM.ClubAndTourneySuite
     public static class AutoAlphaModule
     {
         private static ManualLogSource _log;
-        private static readonly Dictionary<int, Sprite> _processedCache = new();
-        private static readonly HashSet<int> _skippedCache = new();
+        // Instance hits avoid pixel reads. Only expensive conversions enter the shared FIFO.
+        private readonly record struct Options(int Width, int Height, int Tolerance, int Feather, bool Square, float Ppu);
+        private readonly record struct Source(int Id, uint Revision, Options Settings);
+        private readonly record struct Content(string Digest, Options Settings);
+        private static readonly Dictionary<Source, Content> _sources = new();
+        private static readonly HashSet<Source> _skippedCache = new();
+        private static readonly Dictionary<Content, Sprite> _results = new();
+        private static readonly Queue<(Content Key, int Pixels)> _fifo = new();
+        private const int PixelLimit = 8 * 1024 * 1024;
+        private static int _pixelsHeld;
+
+        private static bool TryReuse(Content key, ref Sprite sprite)
+        {
+            if (!_results.TryGetValue(key, out var result) || result == null || result.texture == null)
+                return false;
+            sprite = result;
+            return true;
+        }
+
+        private static void Remember(Content key, Sprite result)
+        {
+            var tex = result.texture;
+            int size = tex.width * tex.height;
+            if (_results.ContainsKey(key))
+            {
+                _results[key] = result;
+                return;
+            }
+            while (_fifo.Count >= 256 || _pixelsHeld + size > PixelLimit)
+            {
+                var old = _fifo.Dequeue();
+                _results.Remove(old.Key);
+                _pixelsHeld -= old.Pixels;
+            }
+            _results.Add(key, result);
+            _fifo.Enqueue((key, size));
+            _pixelsHeld += size;
+        }
+
         public static int ProcessedCount { get; private set; }
         public static int SkippedTransparentCount { get; private set; }
 
@@ -3064,7 +3101,10 @@ namespace EM.ClubAndTourneySuite
         public static void ClearCache()
         {
             // Never Destroy() textures/sprites that may still be bound to active UI Image components!
-            _processedCache.Clear();
+            _sources.Clear();
+            _results.Clear();
+            _fifo.Clear();
+            _pixelsHeld = 0;
             _skippedCache.Clear();
         }
 
@@ -3084,176 +3124,154 @@ namespace EM.ClubAndTourneySuite
             if (!SuiteConfig.EnableAutoAlpha.Value || sprite == null || __instance == null) return;
             try
             {
-                // Pure integer enum comparison (zero ToString / IndexOf allocations!)
-                if (IsExcludedAutoAlphaType(__instance._type) || IsExcludedAutoAlphaType(__instance._lastType))
-                    return;
-
-                bool isPortrait = IsPortraitAutoAlphaType(__instance._type) || IsPortraitAutoAlphaType(__instance._lastType);
+                var type = __instance._type;
+                var last = __instance._lastType;
+                if (IsExcludedAutoAlphaType(type) || IsExcludedAutoAlphaType(last)) return;
+                bool isPortrait = IsPortraitAutoAlphaType(type) || IsPortraitAutoAlphaType(last);
                 if (isPortrait && !SuiteConfig.AutoAlphaIncludePortraits.Value) return;
 
                 var tex = sprite.texture;
-                if (tex == null || tex.width < 8 || tex.height < 8 || tex.width > 2048 || tex.height > 2048) return;
+                if (tex == null || !tex.isReadable) return;
+                int w = tex.width, h = tex.height;
+                if (w < 8 || h < 8 || w > 2048 || h > 2048) return;
+                var rect = sprite.rect;
+                if (sprite.packed || rect.x != 0 || rect.y != 0 || rect.width != w || rect.height != h) return;
 
-                int texId = tex.GetInstanceID();
-                if (_processedCache.TryGetValue(texId, out var cached) && cached != null)
-                {
-                    sprite = cached;
-                    return;
-                }
-                if (_skippedCache.Contains(texId)) return;
+                bool square = SuiteConfig.AutoAlphaPadToSquare.Value && !isPortrait &&
+                              Math.Abs(w - h) > Math.Max(w, h) * 0.12f;
+                var settings = new Options(w, h, Math.Clamp(SuiteConfig.AutoAlphaColorTolerance.Value, 8, 90),
+                    Math.Clamp(SuiteConfig.AutoAlphaFeatherRange.Value, 0, 40), square, sprite.pixelsPerUnit);
+                var source = new Source(tex.GetInstanceID(), tex.updateCount, settings);
+                if (_skippedCache.Contains(source)) return;
+                if (_sources.TryGetValue(source, out var known) && TryReuse(known, ref sprite)) return;
+                if (_sources.Count >= 2048) _sources.Clear();
+                if (_skippedCache.Count >= 4096) _skippedCache.Clear();
 
-                // Built-in vanilla AssetBundle textures (!tex.isReadable) ALREADY have proper alpha channels!
-                // Only external / Workshop PNGs loaded via ImageConversion.LoadImage(..., false) are CPU-readable
-                // and may contain solid white/black backgrounds. Skipping non-readable textures eliminates 100%
-                // of GPU RenderTexture + ReadPixels pipeline stalls when opening Squad / Scouting / Inbox / Sponsors!
-                if (!tex.isReadable)
+                // Never block the UI on a GPU readback if CPU access fails.
+                Color32[] pixels;
+                try { pixels = tex.GetPixels32(); }
+                catch { _skippedCache.Add(source); return; }
+                if (pixels == null || pixels.Length != w * h) return;
+                if (!square && !HasSolidCorners(pixels, w, h, settings.Tolerance))
                 {
-                    _skippedCache.Add(texId);
-                    return;
-                }
-
-                bool needSquare = SuiteConfig.AutoAlphaPadToSquare.Value && !isPortrait &&
-                                  Math.Abs(tex.width - tex.height) > Math.Max(tex.width, tex.height) * 0.12f;
-
-                var converted = TryStripSolidBackgroundOrSquare(tex, sprite, needSquare);
-                if (converted != null)
-                {
-                    _processedCache[texId] = converted;
-                    // Also mark the newly generated texture ID in _skippedCache so ApplySprite does NOT run a second ReadPixels pass!
-                    if (converted.texture != null)
-                        _skippedCache.Add(converted.texture.GetInstanceID());
-                    sprite = converted;
-                    ProcessedCount++;
-                }
-                else
-                {
-                    _skippedCache.Add(texId);
+                    _skippedCache.Add(source);
                     SkippedTransparentCount++;
+                    return;
                 }
+
+                var digest = System.Security.Cryptography.SHA256.HashData(
+                    System.Runtime.InteropServices.MemoryMarshal.AsBytes(pixels.AsSpan()));
+                var key = new Content(Convert.ToHexString(digest), settings);
+                if (TryReuse(key, ref sprite))
+                {
+                    _sources[source] = key;
+                    return;
+                }
+
+                var converted = TryStripSolidBackgroundOrSquare(pixels, sprite, settings);
+                if (converted == null)
+                {
+                    _skippedCache.Add(source);
+                    SkippedTransparentCount++;
+                    return;
+                }
+                Remember(key, converted);
+                _sources[source] = key;
+                var output = converted.texture;
+                _skippedCache.Add(new Source(output.GetInstanceID(), output.updateCount,
+                    settings with { Width = output.width, Height = output.height, Square = false }));
+                sprite = converted;
+                ProcessedCount++;
             }
             catch { }
         }
 
-        private static Sprite TryStripSolidBackgroundOrSquare(Texture2D src, Sprite origSprite, bool padToSquare)
+        private static bool HasSolidCorners(Color32[] pixels, int w, int h, int tol)
         {
-            Texture2D ownedCopy = null;
-            int w = src.width;
-            int h = src.height;
-            Color32[] pixels = null;
-
-            // Fast zero-GPU-stall path when texture is already CPU-readable (e.g. Workshop / custom PNGs)
-            if (src.isReadable)
-            {
-                try { pixels = src.GetPixels32(); } catch { pixels = null; }
-            }
-
-            if (pixels == null)
-            {
-                // Skip giant non-readable atlases (>1024) to avoid multi-hundred-ms GPU ReadPixels pipeline stalls
-                if (w > 1024 || h > 1024) return null;
-                ownedCopy = MakeReadableCopy(src);
-                if (ownedCopy == null) return null;
-                w = ownedCopy.width;
-                h = ownedCopy.height;
-                pixels = ownedCopy.GetPixels32();
-            }
-
-            if (pixels == null || pixels.Length != w * h)
-            {
-                if (ownedCopy != null) UnityEngine.Object.Destroy(ownedCopy);
-                return null;
-            }
-
             // Inspect 4 corners
             Color32 c0 = pixels[0];
             Color32 c1 = pixels[w - 1];
             Color32 c2 = pixels[(h - 1) * w];
             Color32 c3 = pixels[h * w - 1];
 
-            int minAlpha = Math.Min(Math.Min(c0.a, c1.a), Math.Min(c2.a, c3.a));
-            bool hasOpaqueCorners = minAlpha >= 245;
+            return c0.a >= 245 && c1.a >= 245 && c2.a >= 245 && c3.a >= 245 &&
+                (1 + (ColorDist(c1, c0) <= tol ? 1 : 0) + (ColorDist(c2, c0) <= tol ? 1 : 0) +
+                 (ColorDist(c3, c0) <= tol ? 1 : 0)) >= 3;
+        }
 
-            int tol = Math.Clamp(SuiteConfig.AutoAlphaColorTolerance.Value, 8, 90);
-            int feather = Math.Clamp(SuiteConfig.AutoAlphaFeatherRange.Value, 0, 40);
+        private static Sprite TryStripSolidBackgroundOrSquare(Color32[] pixels, Sprite origSprite, Options settings)
+        {
+            int w = settings.Width, h = settings.Height;
+            int tol = settings.Tolerance, feather = settings.Feather;
+            bool padToSquare = settings.Square;
             bool didKey = false;
-
-            if (hasOpaqueCorners)
+            if (!padToSquare || HasSolidCorners(pixels, w, h, tol))
             {
-                // Determine if corners share a solid background (white, black, or uniform solid color)
-                var corners = new[] { c0, c1, c2, c3 };
-                Color32 bg = c0;
-                int matchingCorners = 0;
-                for (int i = 0; i < 4; i++)
-                    if (ColorDist(corners[i], bg) <= tol) matchingCorners++;
+                Color32 bg = pixels[0];
+                // Border BFS Flood-Fill: ONLY edge-connected pixels matching bg are keyed out!
+                var visited = new bool[w * h];
+                var queue = new Queue<int>(w * 2 + h * 2);
 
-                if (matchingCorners >= 3)
+                void TryEnqueue(int idx)
                 {
-                    // Border BFS Flood-Fill: ONLY edge-connected pixels matching bg are keyed out!
-                    var visited = new bool[w * h];
-                    var queue = new Queue<int>(w * 2 + h * 2);
-
-                    void TryEnqueue(int idx)
+                    if (visited[idx]) return;
+                    if (ColorDist(pixels[idx], bg) <= tol)
                     {
-                        if (visited[idx]) return;
-                        if (ColorDist(pixels[idx], bg) <= tol)
-                        {
-                            visited[idx] = true;
-                            queue.Enqueue(idx);
-                        }
+                        visited[idx] = true;
+                        queue.Enqueue(idx);
                     }
+                }
 
-                    for (int x = 0; x < w; x++) { TryEnqueue(x); TryEnqueue((h - 1) * w + x); }
-                    for (int y = 0; y < h; y++) { TryEnqueue(y * w); TryEnqueue(y * w + (w - 1)); }
+                for (int x = 0; x < w; x++) { TryEnqueue(x); TryEnqueue((h - 1) * w + x); }
+                for (int y = 0; y < h; y++) { TryEnqueue(y * w); TryEnqueue(y * w + (w - 1)); }
 
-                    int keyedPixels = 0;
-                    while (queue.Count > 0)
+                int keyedPixels = 0;
+                while (queue.Count > 0)
+                {
+                    int idx = queue.Dequeue();
+                    var p = pixels[idx];
+                    p.a = 0;
+                    pixels[idx] = p;
+                    keyedPixels++;
+
+                    int x = idx % w;
+                    int y = idx / w;
+                    if (x > 0) TryEnqueue(idx - 1);
+                    if (x + 1 < w) TryEnqueue(idx + 1);
+                    if (y > 0) TryEnqueue(idx - w);
+                    if (y + 1 < h) TryEnqueue(idx + w);
+                }
+
+                // Soft anti-alias feathering for 1px neighbors bordering keyed area
+                if (keyedPixels > 0 && feather > 0)
+                {
+                    for (int y = 1; y < h - 1; y++)
                     {
-                        int idx = queue.Dequeue();
-                        var p = pixels[idx];
-                        p.a = 0;
-                        pixels[idx] = p;
-                        keyedPixels++;
-
-                        int x = idx % w;
-                        int y = idx / w;
-                        if (x > 0) TryEnqueue(idx - 1);
-                        if (x + 1 < w) TryEnqueue(idx + 1);
-                        if (y > 0) TryEnqueue(idx - w);
-                        if (y + 1 < h) TryEnqueue(idx + w);
-                    }
-
-                    // Soft anti-alias feathering for 1px neighbors bordering keyed area
-                    if (keyedPixels > 0 && feather > 0)
-                    {
-                        for (int y = 1; y < h - 1; y++)
+                        for (int x = 1; x < w - 1; x++)
                         {
-                            for (int x = 1; x < w - 1; x++)
+                            int idx = y * w + x;
+                            if (visited[idx]) continue;
+                            if (visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w])
                             {
-                                int idx = y * w + x;
-                                if (visited[idx]) continue;
-                                if (visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w])
+                                int d = ColorDist(pixels[idx], bg);
+                                if (d < tol + feather)
                                 {
-                                    int d = ColorDist(pixels[idx], bg);
-                                    if (d < tol + feather)
-                                    {
-                                        float ratio = Math.Clamp((d - tol) / (float)feather, 0f, 1f);
-                                        var p = pixels[idx];
-                                        p.a = (byte)(p.a * ratio);
-                                        pixels[idx] = p;
-                                    }
+                                    float ratio = Math.Clamp((d - tol) / (float)feather, 0f, 1f);
+                                    var p = pixels[idx];
+                                    p.a = (byte)(p.a * ratio);
+                                    pixels[idx] = p;
                                 }
                             }
                         }
                     }
-
-                    if (keyedPixels > (w * h) * 0.01)
-                        didKey = true;
                 }
+
+                if (keyedPixels > (w * h) * 0.01)
+                    didKey = true;
             }
 
             if (!didKey && !padToSquare)
             {
-                if (ownedCopy != null) UnityEngine.Object.Destroy(ownedCopy);
                 return null;
             }
 
@@ -3273,14 +3291,13 @@ namespace EM.ClubAndTourneySuite
                     for (int x = 0; x < w; x++)
                         sqPixels[dstRow + x] = pixels[srcRow + x];
                 }
-                if (ownedCopy != null) UnityEngine.Object.Destroy(ownedCopy);
                 finalTex = new Texture2D(outSize, outSize, TextureFormat.RGBA32, false);
                 finalTex.SetPixels32(sqPixels);
                 finalTex.Apply(false, false);
             }
             else
             {
-                finalTex = ownedCopy ?? new Texture2D(w, h, TextureFormat.RGBA32, false);
+                finalTex = new Texture2D(w, h, TextureFormat.RGBA32, false);
                 finalTex.SetPixels32(pixels);
                 finalTex.Apply(false, false);
             }
@@ -3294,32 +3311,6 @@ namespace EM.ClubAndTourneySuite
                 origSprite != null ? origSprite.pixelsPerUnit : 100f);
             newSprite.name = (origSprite?.name ?? "icon") + "_alpha";
             return newSprite;
-        }
-
-        private static Texture2D MakeReadableCopy(Texture2D src)
-        {
-            RenderTexture rt = null;
-            RenderTexture prev = null;
-            try
-            {
-                rt = RenderTexture.GetTemporary(src.width, src.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-                prev = RenderTexture.active;
-                Graphics.Blit(src, rt);
-                RenderTexture.active = rt;
-                var copy = new Texture2D(src.width, src.height, TextureFormat.RGBA32, false);
-                copy.ReadPixels(new Rect(0, 0, src.width, src.height), 0, 0);
-                copy.Apply(false, false);
-                return copy;
-            }
-            catch { return null; }
-            finally
-            {
-                if (rt != null)
-                {
-                    RenderTexture.active = prev;
-                    RenderTexture.ReleaseTemporary(rt);
-                }
-            }
         }
 
         private static int ColorDist(Color32 a, Color32 b)

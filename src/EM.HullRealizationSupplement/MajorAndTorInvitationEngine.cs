@@ -615,8 +615,7 @@ namespace EM.HullRealizationSupplement
                 DateTime managedToday = Il2CppListHelper.ToManagedDate(today);
                 CareerVrsStateStore.ReloadForCurrentCareer();
                 CareerVrsStateStore.ReconcileWithLiveWorld(managedToday);
-                var list = Il2CppListHelper.ToManaged(teams);
-                CareerVrsStateStore.ObserveStandingsSnapshot(list, managedToday);
+                CareerVrsStateStore.ObserveStandingsSnapshot(teams, managedToday);
             }
             catch { }
         }
@@ -632,8 +631,7 @@ namespace EM.HullRealizationSupplement
                 DateTime managedToday = Il2CppListHelper.ToManagedDate(today);
                 CareerVrsStateStore.ReloadForCurrentCareer();
                 CareerVrsStateStore.ReconcileWithLiveWorld(managedToday);
-                var list = Il2CppListHelper.ToManaged(teams);
-                CareerVrsStateStore.ObserveStandingsSnapshot(list, managedToday);
+                CareerVrsStateStore.ObserveStandingsSnapshot(teams, managedToday);
             }
             catch { }
         }
@@ -643,8 +641,7 @@ namespace EM.HullRealizationSupplement
             try
             {
                 InvalidateRegionalSnapshotCache();
-                var list = Il2CppListHelper.ToManaged(teams);
-                CareerVrsStateStore.ObserveStandingsSnapshot(list, Il2CppListHelper.ToManagedDate(today));
+                CareerVrsStateStore.ObserveStandingsSnapshot(teams, Il2CppListHelper.ToManagedDate(today));
             }
             catch { }
         }

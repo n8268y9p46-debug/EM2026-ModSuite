@@ -1005,9 +1005,10 @@ namespace EM.ClubAndTourneySuite
 
         private static Sprite LoadSpriteFromFile(string path)
         {
-            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+            if (string.IsNullOrEmpty(path)) return null;
             if (_portraitCache.TryGetValue(path, out var cached) && cached != null)
                 return cached;
+            if (!File.Exists(path)) return null;
             try
             {
                 var bytes = File.ReadAllBytes(path);

@@ -18,13 +18,20 @@ namespace EM.MatchCenterAndLife
     {
         private const string BackdropObjName = "HullPageBackdrop";
         private const int MaxImagesPerFrame = 256;
-        private const double MaxReskinMsPerFrame = 2.8;
+        private const double MaxReskinMsPerFrame = 1.2;
 
         private static readonly string[] EdgeShadowNames = { "upShadow", "downShadow", "leftShadow", "rightShadow" };
 
         private static MainSceneBgContoller _msbc;
         private static GameObject _bg3dRoot;
-        private static bool _bg3dSearchAttempted;
+        private static bool _ownsHiddenRoot;
+        private static Camera _plainCamera;
+        private static CameraClearFlags _previousClear;
+        private static Color _previousColor;
+        private static float _nextRootLookup;
+        private static bool _themeActive;
+        private static bool _inCareer;
+        private static Windows _plainWindow;
         private static RawImage _pageBackdrop;
         private static Transform _mainWindowsTr;
         private static Transform _windowsTr;
@@ -43,7 +50,7 @@ namespace EM.MatchCenterAndLife
         private static int _deferFrames;
         private static Transform _pendingScanRoot;
         private static bool _pendingScanIsPopup;
-        private static Image[] _activeBatch;
+        private static Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppArrayBase<Image> _activeBatch;
         private static Transform _activeBatchRoot;
         private static bool _activeBatchIsPopup;
         private static int _activeBatchIndex;
@@ -57,20 +64,44 @@ namespace EM.MatchCenterAndLife
 
         public static void Tick()
         {
-            if (!MatchCenterConfig.EnableGlobalUiOverhaul.Value)
+            bool themed = MatchCenterConfig.EnableGlobalUiOverhaul.Value;
+            if (!themed && !MatchCenterConfig.HideCareer3dBackground.Value && !_themeActive && !_ownsHiddenRoot)
                 return;
 
             if (!NativeShellIntegration.IsInCareerScene())
             {
-                ResetSessionHandles();
+                if (_inCareer) ResetSessionHandles();
                 return;
             }
 
             try
             {
-                EnsureBackdropAndCamerasOnce();
+                if (_themeActive != themed)
+                    ResetSessionHandles();
+                _inCareer = true;
+                _themeActive = themed;
+                if (themed) EnsureBackdropAndCamerasOnce();
+                if (MatchCenterConfig.HideCareer3dBackground.Value && _bg3dRoot == null &&
+                    Time.unscaledTime >= _nextRootLookup)
+                {
+                    RestoreBackground();
+                    _nextRootLookup = Time.unscaledTime + 2f;
+                    _bg3dRoot = GameObject.Find("3dBg");
+                    if (_bg3dRoot != null) _backdropPollTimer = 0f;
+                }
 
-                // Detect window / custom-screen switches ONCE per frame (cheap cached string/bool check)
+                if (!themed)
+                {
+                    var mw = MainWindows.Instance;
+                    var current = mw._currentWindow;
+                    _backdropPollTimer -= Time.unscaledDeltaTime;
+                    if (_plainWindow == current && _backdropPollTimer > 0f) return;
+                    _plainWindow = current;
+                    _backdropPollTimer = 1.2f;
+                    Sync3dBgAndBackdropVisibility(mw.CurrentWindowName ?? "", false);
+                    return;
+                }
+
                 string curWin = "";
                 try { curWin = MainWindows.Instance?.CurrentWindowName ?? ""; } catch { }
                 bool customOpen = NativeShellIntegration.IsAnyCustomScreenOpen;
@@ -83,11 +114,16 @@ namespace EM.MatchCenterAndLife
                     _lastWindowName = curWin;
                     _lastCustomScreenOpen = customOpen;
                     Sync3dBgAndBackdropVisibility(curWin, customOpen);
-                    if (windowChanged && MatchCenterConfig.EnableVanillaPageReskin.Value)
+                    // Parked pages remain active in the hierarchy. Never finish a stale batch
+                    // or mark it scanned when navigation has moved to a different page.
+                    if (!_activeBatchIsPopup)
                     {
-                        _deferFrames = 2;
-                        _pendingScanRoot = null;
+                        _activeBatch = null;
+                        _activeBatchRoot = null;
+                        _activeBatchIndex = 0;
                     }
+                    _pendingScanRoot = null;
+                    _deferFrames = !customOpen && MatchCenterConfig.EnableVanillaPageReskin.Value ? 2 : 0;
                 }
                 else
                 {
@@ -114,7 +150,7 @@ namespace EM.MatchCenterAndLife
                 if (_deferFrames > 0)
                 {
                     _deferFrames--;
-                    if (_deferFrames == 0)
+                    if (_deferFrames == 0 && !customOpen)
                         QueueCurrentActiveWindowIfNeeded();
                     return;
                 }
@@ -154,15 +190,17 @@ namespace EM.MatchCenterAndLife
 
         private static void ResetSessionHandles()
         {
-            if (_bg3dRoot != null)
-            {
-                try { if (!_bg3dRoot.activeSelf) _bg3dRoot.SetActive(true); } catch { }
-            }
+            RestoreBackground();
+            if (_pageBackdrop != null && _pageBackdrop.gameObject.activeSelf)
+                _pageBackdrop.gameObject.SetActive(false);
+            _inCareer = false;
+            _plainWindow = null;
+            _themeActive = false;
             _backdropApplied = false;
             _msbcThemed = false;
             _msbc = null;
             _bg3dRoot = null;
-            _bg3dSearchAttempted = false;
+            _nextRootLookup = 0f;
             _logged3dBgToggle = false;
             _pageBackdrop = null;
             _mainWindowsTr = null;
@@ -186,25 +224,12 @@ namespace EM.MatchCenterAndLife
         private static void EnsureBackdropAndCamerasOnce()
         {
             // Fast path: once initialized, zero per-frame IL2CPP/Unity calls!
-            if (_backdropApplied && _msbcThemed && _pageBackdrop != null && _bg3dSearchAttempted)
+            if (_backdropApplied && _msbcThemed && _pageBackdrop != null)
                 return;
 
             if (_msbc == null)
             {
-                try { _msbc = MainWindows.Instance?._msbc ?? UnityEngine.Object.FindObjectOfType<MainSceneBgContoller>(); }
-                catch { }
-            }
-
-            if (_bg3dRoot == null && !_bg3dSearchAttempted)
-            {
-                try
-                {
-                    _bg3dRoot = GameObject.Find("3dBg");
-                    if (_bg3dRoot == null && _msbc != null)
-                        _bg3dRoot = _msbc.gameObject;
-                    if (_bg3dRoot != null)
-                        _bg3dSearchAttempted = true;
-                }
+                try { _msbc = MainWindows.Instance?._msbc; }
                 catch { }
             }
 
@@ -266,34 +291,62 @@ namespace EM.MatchCenterAndLife
             }
         }
 
+        private static void RestoreBackground()
+        {
+            if (_ownsHiddenRoot && _bg3dRoot != null && !_bg3dRoot.activeSelf)
+                _bg3dRoot.SetActive(true);
+            _ownsHiddenRoot = false;
+            if (_plainCamera != null)
+            {
+                _plainCamera.clearFlags = _previousClear;
+                _plainCamera.backgroundColor = _previousColor;
+            }
+            _plainCamera = null;
+        }
+
+        private static bool CanUsePlainBackground(MainWindows mw)
+        {
+            // Unknown pages keep the native stage when no theme is installed.
+            var current = mw._currentWindow;
+            if (current == null || !(current == mw._home || current == mw._inbox ||
+                current == mw._squad || current == mw._staffsquad || current == mw._player ||
+                current == mw._shop)) return false;
+            var controller = mw._msbc;
+            var cam = controller != null ? controller.mainCamera : Camera.main;
+            if (cam == null || !cam.isActiveAndEnabled || cam.targetTexture != null ||
+                cam.transform.IsChildOf(_bg3dRoot.transform)) return false;
+            if (_plainCamera != cam)
+            {
+                RestoreBackground();
+                _plainCamera = cam;
+                _previousClear = cam.clearFlags;
+                _previousColor = cam.backgroundColor;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = UiTheme.BgBase;
+            }
+            return true;
+        }
+
         private static void Sync3dBgAndBackdropVisibility(string curWin, bool customOpen)
         {
-            if (_pageBackdrop == null) return;
-
-            bool reveal3d = !customOpen && ShouldReveal3dStage(curWin);
-            bool show2dBackdrop = !reveal3d;
-
-            // Like iamgri mod's Backdrop.Hide(): disable the heavy 3dBg scene completely on standard 2D pages
-            // so the GPU never renders a full 3D environment behind an opaque 2D backdrop (eliminating double full-screen overdraw).
-            // Re-enable 3dBg on demand only for 3D jersey / trophy / globe screens.
-            if (_bg3dRoot != null)
+            bool show2dBackdrop = customOpen || !ShouldReveal3dStage(curWin);
+            bool hide = MatchCenterConfig.HideCareer3dBackground.Value && show2dBackdrop &&
+                _bg3dRoot != null && (_ownsHiddenRoot || _bg3dRoot.activeSelf) &&
+                ((_themeActive && _pageBackdrop != null) || CanUsePlainBackground(MainWindows.Instance));
+            if (!hide)
+                RestoreBackground();
+            else if (_bg3dRoot.activeSelf)
             {
-                try
+                _bg3dRoot.SetActive(false);
+                _ownsHiddenRoot = true;
+                if (!_logged3dBgToggle)
                 {
-                    if (_bg3dRoot.activeSelf != reveal3d)
-                    {
-                        _bg3dRoot.SetActive(reveal3d);
-                        if (!_logged3dBgToggle)
-                        {
-                            _logged3dBgToggle = true;
-                            MatchCenterPlugin.LogSource?.LogInfo(
-                                $"[HullMatchCenter] 3dBg dynamic power-save active (currently {(reveal3d ? "ON for 3D stage" : "OFF on 2D page")}).");
-                        }
-                    }
+                    _logged3dBgToggle = true;
+                    MatchCenterPlugin.LogSource?.LogInfo("[HullMatchCenter] Suspended 3dBg on a 2D career page.");
                 }
-                catch { }
             }
 
+            if (_pageBackdrop == null) return;
             if (_pageBackdrop.gameObject.activeSelf != show2dBackdrop)
             {
                 if (show2dBackdrop && _pageBackdrop.transform.GetSiblingIndex() != 0)
@@ -466,17 +519,20 @@ namespace EM.MatchCenterAndLife
             try
             {
                 var arr = root.GetComponentsInChildren<Image>(false);
-                if (arr == null || arr.Length == 0) return;
+                if (arr == null) return;
+                if (arr.Length == 0)
+                {
+                    _scannedWindowChildCount[root.gameObject.GetInstanceID()] = ComputeWindowDirtySignature(root);
+                    return;
+                }
 
-                _activeBatch = new Image[arr.Length];
-                for (int i = 0; i < arr.Length; i++)
-                    _activeBatch[i] = arr[i];
+                // Keep the native array alive and resolve wrappers only inside the frame budget.
+                _activeBatch = arr;
                 _activeBatchRoot = root;
                 _activeBatchIsPopup = isPopup;
                 _activeBatchIndex = 0;
                 _activeBatchTargetSig = ComputeWindowDirtySignature(root);
-
-                PumpActiveReskinBatch();
+                // Leave this frame to Unity's hierarchy query.
             }
             catch
             {
@@ -494,13 +550,14 @@ namespace EM.MatchCenterAndLife
                 return;
             }
 
-            var sw = Stopwatch.StartNew();
+            long started = Stopwatch.GetTimestamp();
+            int length = _activeBatch.Length;
             int processed = 0;
             int before = _styledCount;
 
-            while (_activeBatchIndex < _activeBatch.Length &&
+            while (_activeBatchIndex < length &&
                    processed < MaxImagesPerFrame &&
-                   sw.Elapsed.TotalMilliseconds < MaxReskinMsPerFrame)
+                   (Stopwatch.GetTimestamp() - started) * 1000.0 < MaxReskinMsPerFrame * Stopwatch.Frequency)
             {
                 var img = _activeBatch[_activeBatchIndex++];
                 processed++;
@@ -557,7 +614,7 @@ namespace EM.MatchCenterAndLife
                 }
             }
 
-            if (_activeBatchIndex >= _activeBatch.Length)
+            if (_activeBatchIndex >= length)
             {
                 if (_activeBatchRoot != null)
                     _scannedWindowChildCount[_activeBatchRoot.gameObject.GetInstanceID()] = _activeBatchTargetSig;

@@ -18,6 +18,7 @@ namespace EM.MatchCenterAndLife
         private sealed class LiveBullet
         {
             public RectTransform Rt;
+            public TextMeshProUGUI Label;
             public float Speed;
             public float Width;
         }
@@ -37,6 +38,7 @@ namespace EM.MatchCenterAndLife
         private static bool _danmakuVisible = true;
 
         private static readonly List<LiveBullet> _activeBullets = new();
+        private static readonly Stack<LiveBullet> _freeBullets = new();
         private static readonly Queue<(string Text, Color Color, bool Big)> _pendingBullets = new();
         private static int _nextLane;
 
@@ -76,44 +78,36 @@ namespace EM.MatchCenterAndLife
         {
             try
             {
-                if (!MatchCenterConfig.EnableInMatchDanmaku.Value)
-                {
-                    if (_canvasGo != null) Teardown();
-                    return;
-                }
-
-                // Tear down immediately when back in Career / MainMenu
                 if (NativeShellIntegration.IsInCareerScene())
                 {
-                    if (_canvasGo != null || _simMod != null) Teardown();
+                    if (_canvasGo != null || !ReferenceEquals(_simMod, null)) Teardown();
+                    _findTimer = 0f;
                     return;
                 }
 
+                // The host uses simulation state even when the overlay is disabled.
                 if (_simMod == null)
                 {
+                    if (_canvasGo != null) Teardown();
                     _findTimer -= dt;
-                    if (_findTimer <= 0f)
-                    {
-                        _findTimer = 0.75f;
-                        var found = UnityEngine.Object.FindObjectOfType<SimulationMod>();
-                        if (found != null && !IsReplayOrTestSimulation(found))
-                        {
-                            _simMod = found;
-                            ResetMatchTracking();
-                            EnsureOverlayCanvas();
-                        }
-                    }
-                    return;
+                    if (_findTimer > 0f) return;
+                    _findTimer = 0.75f;
+                    var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+                    if (scene.name == "MainMenu" || scene.name == "Intro") return;
+                    _simMod = UnityEngine.Object.FindObjectOfType<SimulationMod>();
                 }
 
-                if (IsReplayOrTestSimulation(_simMod))
+                if (!IsInLiveSimulationScene || !MatchCenterConfig.EnableInMatchDanmaku.Value)
                 {
-                    if (_canvasGo != null) Teardown();
+                    if (_canvasGo != null) ClearOverlay();
                     return;
                 }
 
                 if (_canvasGo == null)
+                {
+                    ResetMatchTracking();
                     EnsureOverlayCanvas();
+                }
 
                 if (_aiCooldownTimer > 0f)
                     _aiCooldownTimer -= dt;
@@ -358,7 +352,7 @@ namespace EM.MatchCenterAndLife
             catch { }
 
             // 5. Optional Opt-In AI Audience Director on milestone moments
-            if (bigMilestoneThisTick && _aiCooldownTimer <= 0f && AiEcosystemEngine.CanUseAi(AiRole.Audience, isAutoTrigger: true))
+            if (_danmakuVisible && bigMilestoneThisTick && _aiCooldownTimer <= 0f && AiEcosystemEngine.CanUseAi(AiRole.Audience, isAutoTrigger: true))
             {
                 _aiCooldownTimer = 22f;
                 RequestAiLiveMatchDanmaku(ourName, enemyName, milestoneDesc);
@@ -591,7 +585,7 @@ namespace EM.MatchCenterAndLife
                 b.Rt.anchoredPosition = pos;
                 if (pos.x < -b.Width - 80f)
                 {
-                    UnityEngine.Object.Destroy(b.Rt.gameObject);
+                    RecycleBullet(b);
                     _activeBullets.RemoveAt(i);
                 }
             }
@@ -606,54 +600,80 @@ namespace EM.MatchCenterAndLife
             int lane = _nextLane++ % lanes;
             float y = -22f - lane * ((stageH - 36f) / lanes);
 
+            LiveBullet bullet = null;
+            while (_freeBullets.Count > 0)
+            {
+                var candidate = _freeBullets.Pop();
+                if (candidate.Rt == null || candidate.Label == null) continue;
+                bullet = candidate;
+                break;
+            }
+            bullet ??= CreateBullet();
+            float fontSize = big ? 20f : 16.5f;
+            bullet.Width = Math.Clamp(text.Length * (fontSize * 1.15f) + 48f, 220f, 820f);
+            bullet.Speed = (big ? 165f : 195f) + (lane % 3) * 28f;
+            bullet.Rt.sizeDelta = new Vector2(bullet.Width, 34f);
+            bullet.Rt.anchoredPosition = new Vector2(stageW + 24f, y);
+            bullet.Label.text = text;
+            bullet.Label.fontSize = fontSize;
+            bullet.Label.color = new Color(color.r, color.g, color.b, 0.94f);
+            bullet.Rt.gameObject.SetActive(true);
+            _activeBullets.Add(bullet);
+        }
+
+        private static LiveBullet CreateBullet()
+        {
             var go = new GameObject("MatchDmBullet");
             var rt = go.AddComponent<RectTransform>();
             rt.SetParent(_stageRt, false);
-            rt.anchorMin = new Vector2(0, 1);
-            rt.anchorMax = new Vector2(0, 1);
+            rt.anchorMin = rt.anchorMax = new Vector2(0, 1);
             rt.pivot = new Vector2(0, 0.5f);
-
-            float fontSize = big ? 20f : 16.5f;
-            float estWidth = Math.Clamp(text.Length * (fontSize * 1.15f) + 48f, 220f, 820f);
-            rt.sizeDelta = new Vector2(estWidth, 34f);
-            rt.anchoredPosition = new Vector2(stageW + 24f, y);
-
             var tmp = go.AddComponent<TextMeshProUGUI>();
             var font = UiTheme.GetFont();
             if (font != null) tmp.font = font;
-            tmp.text = text;
-            tmp.fontSize = fontSize;
             tmp.fontStyle = FontStyles.Bold;
-            tmp.color = new Color(color.r, color.g, color.b, 0.94f);
             tmp.alignment = TextAlignmentOptions.MidlineLeft;
             tmp.enableWordWrapping = false;
             tmp.raycastTarget = false;
-
             var outline = go.AddComponent<Outline>();
             outline.effectColor = new Color(0f, 0f, 0f, 0.90f);
             outline.effectDistance = new Vector2(1.4f, -1.4f);
+            return new LiveBullet { Rt = rt, Label = tmp };
+        }
 
-            _activeBullets.Add(new LiveBullet
+        private static void RecycleBullet(LiveBullet bullet)
+        {
+            if (bullet.Rt == null) return;
+            if (_freeBullets.Count >= 48)
             {
-                Rt = rt,
-                Speed = (big ? 165f : 195f) + (lane % 3) * 28f,
-                Width = estWidth
-            });
+                UnityEngine.Object.Destroy(bullet.Rt.gameObject);
+                return;
+            }
+            bullet.Rt.gameObject.SetActive(false);
+            _freeBullets.Push(bullet);
         }
 
         private static void ClearActiveBullets()
         {
             _pendingBullets.Clear();
-            for (int i = 0; i < _activeBullets.Count; i++)
-                if (_activeBullets[i].Rt != null)
-                    UnityEngine.Object.Destroy(_activeBullets[i].Rt.gameObject);
+            foreach (var bullet in _activeBullets)
+                RecycleBullet(bullet);
             _activeBullets.Clear();
         }
 
         internal static void Teardown()
         {
+            _simMod = null;
+            ClearOverlay();
+        }
+
+        private static void ClearOverlay()
+        {
             _matchSessionSeq++;
-            ClearActiveBullets();
+            // All bullet objects are children of this canvas and die with it.
+            _pendingBullets.Clear();
+            _activeBullets.Clear();
+            _freeBullets.Clear();
             if (_toggleBtn != null)
             {
                 UiClickRouter.Unbind(_toggleBtn);
@@ -666,7 +686,6 @@ namespace EM.MatchCenterAndLife
             }
             _stageRt = null;
             _hudPillText = null;
-            _simMod = null;
         }
     }
 }

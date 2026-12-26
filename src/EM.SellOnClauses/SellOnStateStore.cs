@@ -200,7 +200,7 @@ namespace EM.SellOnClauses
                 _loadedPath = path;
                 _loadedCareerKey = careerKey;
                 _data = LoadFromDiskLocked(path, careerKey);
-                _hasPendingOffers = _data.PendingOffers != null && _data.PendingOffers.Count > 0;
+                PendingChangedLocked();
             }
         }
 
@@ -301,35 +301,70 @@ namespace EM.SellOnClauses
                      string.Equals(x.SellerTeamId, entry.SellerTeamId, StringComparison.Ordinal)));
 
                 if (entry.Percent > 0)
-                    _data.PendingOffers.Add(entry);
-                _hasPendingOffers = _data.PendingOffers.Count > 0;
+                    _data.PendingOffers.Add(ClonePending(entry));
+                PendingChangedLocked();
             }
             Save();
         }
 
-        public static PendingSellOnOffer FindPendingOffer(string offerId, string playerId, string buyerTeamId, string sellerTeamId)
+        // Reuse a read-only snapshot until a career switch or pending-list mutation.
+        private static PendingIndex _pendingIndex;
+
+        private static void PendingChangedLocked()
+        {
+            _pendingIndex = null;
+            _hasPendingOffers = _data.PendingOffers.Count > 0;
+        }
+
+        internal sealed class PendingIndex
+        {
+            private readonly Dictionary<string, PendingSellOnOffer> _ids = new(StringComparer.Ordinal);
+            private readonly Dictionary<(string, string, string), PendingSellOnOffer> _teams = new();
+            private readonly List<PendingSellOnOffer> _rows = new();
+
+            internal PendingIndex(List<PendingSellOnOffer> offers)
+            {
+                foreach (var entry in offers)
+                {
+                    if (entry == null) continue;
+                    var row = ClonePending(entry);
+                    _rows.Add(row);
+                    if (!string.IsNullOrWhiteSpace(row.OfferId)) _ids.TryAdd(row.OfferId, row);
+                    _teams.TryAdd((row.PlayerId, row.BuyerTeamId, row.SellerTeamId), row);
+                }
+            }
+
+            internal PendingSellOnOffer Find(string id, string player, string buyer, string seller)
+            {
+                if (!string.IsNullOrWhiteSpace(id) && _ids.TryGetValue(id, out var byId))
+                    return ClonePending(byId);
+                if (string.IsNullOrWhiteSpace(player)) return null;
+                bool anyBuyer = string.IsNullOrWhiteSpace(buyer);
+                bool anySeller = string.IsNullOrWhiteSpace(seller);
+                if (!anyBuyer && !anySeller)
+                    return _teams.TryGetValue((player, buyer, seller), out var exact) ? ClonePending(exact) : null;
+
+                // Partial queries still match the first row in save order.
+                foreach (var row in _rows)
+                    if (row.PlayerId == player && (anyBuyer || row.BuyerTeamId == buyer) &&
+                        (anySeller || row.SellerTeamId == seller)) return ClonePending(row);
+                return null;
+            }
+        }
+
+        internal static PendingIndex GetPendingIndex()
         {
             if (!_hasPendingOffers) return null;
             EnsureLoadedForCurrentCareer();
             lock (Gate)
             {
-                if (!string.IsNullOrWhiteSpace(offerId))
-                {
-                    var byId = _data.PendingOffers.Find(x => string.Equals(x.OfferId, offerId, StringComparison.Ordinal));
-                    if (byId != null) return ClonePending(byId);
-                }
-
-                if (!string.IsNullOrWhiteSpace(playerId))
-                {
-                    var byTuple = _data.PendingOffers.Find(x =>
-                        string.Equals(x.PlayerId, playerId, StringComparison.Ordinal) &&
-                        (string.IsNullOrWhiteSpace(buyerTeamId) || string.Equals(x.BuyerTeamId, buyerTeamId, StringComparison.Ordinal)) &&
-                        (string.IsNullOrWhiteSpace(sellerTeamId) || string.Equals(x.SellerTeamId, sellerTeamId, StringComparison.Ordinal)));
-                    if (byTuple != null) return ClonePending(byTuple);
-                }
+                if (!_hasPendingOffers) return null;
+                return _pendingIndex ??= new PendingIndex(_data.PendingOffers);
             }
-            return null;
         }
+
+        public static PendingSellOnOffer FindPendingOffer(string offerId, string playerId, string buyerTeamId, string sellerTeamId)
+            => GetPendingIndex()?.Find(offerId, playerId, buyerTeamId, sellerTeamId);
 
         public static PendingSellOnOffer ConsumePendingOffer(string offerId, string playerId, string buyerTeamId, string sellerTeamId)
         {
@@ -352,7 +387,7 @@ namespace EM.SellOnClauses
                 {
                     found = ClonePending(_data.PendingOffers[idx]);
                     _data.PendingOffers.RemoveAt(idx);
-                    _hasPendingOffers = _data.PendingOffers.Count > 0;
+                    PendingChangedLocked();
                 }
             }
 
@@ -374,7 +409,7 @@ namespace EM.SellOnClauses
                      string.Equals(x.BuyerTeamId, buyerTeamId, StringComparison.Ordinal) &&
                      string.Equals(x.SellerTeamId, sellerTeamId, StringComparison.Ordinal)));
                 removed = _data.PendingOffers.Count != before;
-                _hasPendingOffers = _data.PendingOffers.Count > 0;
+                if (removed) PendingChangedLocked();
             }
             if (removed) Save();
         }

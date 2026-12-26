@@ -151,9 +151,8 @@ namespace EM.HullRealizationSupplement
         private static Dictionary<string, List<RegionAppearanceEntry>> _historyByPlayerId;
         private static readonly JsonSerializerOptions CompactJsonOptions = new() { WriteIndented = false };
         private static readonly object WriteGate = new();
-        private static byte[] _pendingWriteBytes;
-        private static string _pendingWritePath;
-        private static bool _writerRunning;
+        private static readonly Dictionary<string, byte[]> PendingWrites = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> ActiveWriters = new(StringComparer.OrdinalIgnoreCase);
 
         private static void InvalidateHistoryIndex() => _historyByPlayerId = null;
 
@@ -340,9 +339,21 @@ namespace EM.HullRealizationSupplement
             if (string.Equals(path, _loadedPath, StringComparison.OrdinalIgnoreCase)) return;
 
             _loadedPath = path;
+            _lastObservedSnapshotDay = DateTime.MinValue;
             _lastHistoryRecordDate = DateTime.MinValue;
             _dirty = false;
             InvalidateHistoryIndex();
+
+            byte[] pending;
+            lock (WriteGate)
+                PendingWrites.TryGetValue(path, out pending);
+            if (pending != null)
+            {
+                _state = NormalizeLoadedState(JsonSerializer.Deserialize<CareerSupplementState>(pending));
+                _dirty = true;
+                SaveIfDirty();
+                return;
+            }
 
             if (File.Exists(path))
             {
@@ -515,23 +526,20 @@ namespace EM.HullRealizationSupplement
             {
                 string path = ResolveCareerStatePath();
                 if (string.IsNullOrEmpty(path)) return;
-                _loadedPath = path;
+                if (!string.Equals(path, _loadedPath, StringComparison.OrdinalIgnoreCase))
+                    return;
 
                 // Serialize compact UTF-8 bytes in memory (fast, reused JsonSerializerOptions cache)
                 // and flush to disk asynchronously off the Unity main thread!
                 byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(_state, CompactJsonOptions);
-                _dirty = false;
-
                 lock (WriteGate)
                 {
-                    _pendingWriteBytes = bytes;
-                    _pendingWritePath = path;
-                    if (!_writerRunning)
-                    {
-                        _writerRunning = true;
-                        Task.Run(FlushPendingWritesWorker);
-                    }
+                    PendingWrites[path] = bytes;
+                    if (ActiveWriters.Add(path))
+                        Task.Run(() => FlushPendingWritesWorker(path));
                 }
+                // The queue owns the serialized revision until publication succeeds.
+                _dirty = false;
             }
             catch (Exception ex)
             {
@@ -539,44 +547,55 @@ namespace EM.HullRealizationSupplement
             }
         }
 
-        private static void FlushPendingWritesWorker()
+        private static async Task FlushPendingWritesWorker(string path)
         {
+            int failures = 0;
             while (true)
             {
                 byte[] bytes;
-                string path;
                 lock (WriteGate)
-                {
-                    if (_pendingWriteBytes == null || string.IsNullOrEmpty(_pendingWritePath))
-                    {
-                        _writerRunning = false;
-                        return;
-                    }
-                    bytes = _pendingWriteBytes;
-                    path = _pendingWritePath;
-                    _pendingWriteBytes = null;
-                    _pendingWritePath = null;
-                }
+                    bytes = PendingWrites[path];
 
                 try
                 {
                     string dir = Path.GetDirectoryName(path);
-                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                        Directory.CreateDirectory(dir);
-
+                    Directory.CreateDirectory(dir);
                     string temp = path + ".tmp";
                     using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
                     {
                         fs.Write(bytes, 0, bytes.Length);
                         fs.Flush(true);
                     }
-
                     if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
                     else File.Move(temp, path);
+
+                    lock (WriteGate)
+                    {
+                        failures = 0;
+                        if (!ReferenceEquals(PendingWrites[path], bytes)) continue;
+                        PendingWrites.Remove(path);
+                        ActiveWriters.Remove(path);
+                        return;
+                    }
                 }
                 catch (Exception ex)
                 {
                     _log?.LogWarning($"[HullRealization] Async save career VRS state error: {ex.Message}");
+                    lock (WriteGate)
+                    {
+                        if (!ReferenceEquals(PendingWrites[path], bytes))
+                        {
+                            failures = 0;
+                            continue;
+                        }
+                        if (++failures >= 4)
+                        {
+                            // Retain the failed revision for reload and the next save attempt.
+                            ActiveWriters.Remove(path);
+                            return;
+                        }
+                    }
+                    await Task.Delay(250 * failures).ConfigureAwait(false);
                 }
             }
         }
@@ -628,9 +647,9 @@ namespace EM.HullRealizationSupplement
         /// Snapshots all active teams' current 5-starter VRS regional appearances (throttled to once every 7 in-game days
         /// or whenever a team's region changes!) to enforce the Oct 2026 3-calendar-month cross-region cooldown.
         /// </summary>
-        public static void ObserveStandingsSnapshot(IReadOnlyList<DataTeam> teams, DateTime today)
+        public static void ObserveStandingsSnapshot(Il2CppSystem.Collections.Generic.IReadOnlyList<DataTeam> source, DateTime today)
         {
-            if (teams == null || teams.Count == 0) return;
+            if (source == null) return;
             EnsureLoaded();
 
             DateTime day = today.Date;
@@ -638,7 +657,8 @@ namespace EM.HullRealizationSupplement
 
             // Throttle full 475-team lineup scan to at most once per in-game day (RecomputeAll fires after every match!)
             if (_lastObservedSnapshotDay == day) return;
-            _lastObservedSnapshotDay = day;
+            var teams = Il2CppListHelper.ToManaged(source);
+            if (teams.Count == 0) return;
 
             bool periodicTick = _lastHistoryRecordDate == DateTime.MinValue || (day - _lastHistoryRecordDate).TotalDays >= 7.0 || day < _lastHistoryRecordDate;
 
@@ -692,6 +712,7 @@ namespace EM.HullRealizationSupplement
                 }
             }
 
+            _lastObservedSnapshotDay = day;
             if (periodicTick)
                 _lastHistoryRecordDate = day;
 

@@ -707,16 +707,19 @@ namespace EM.AiBridgeProbe
         public static List<object> ScanVisibleUntranslatedUi(int maxItems = 200, bool returnAll = false)
         {
             var items = new List<object>();
+            if (maxItems <= 0) return items;
             var scene = SceneManager.GetActiveScene().name ?? "";
             var texts = Resources.FindObjectsOfTypeAll<TMP_Text>();
             if (texts == null) return items;
 
-            for (int i = 0; i < texts.Length && items.Count < maxItems; i++)
+            int inspected = 0;
+            for (int i = 0; i < texts.Length && inspected < maxItems; i++)
             {
                 var tmp = texts[i];
                 if (tmp == null || !tmp.gameObject.activeInHierarchy) continue;
                 var val = tmp.text;
                 if (string.IsNullOrWhiteSpace(val)) continue;
+                inspected++;
                 string path = GetTransformPath(tmp.transform);
                 ProbeStore.ObservePossibleUntranslated(val, path, scene, "TMP_Text");
                 if (returnAll)
@@ -1566,8 +1569,13 @@ namespace EM.AiBridgeProbe
         {
             _enabled = Config.Bind("Bridge", "Enabled", true, "Enable local 127.0.0.1 HTTP/JSON-RPC AI Bridge");
             _port = Config.Bind("Bridge", "Port", 27499, "Localhost HTTP port for AI Bridge");
-            _token = Config.Bind("Bridge", "AuthToken", "", "Optional X-EM-Token auth secret (leave empty for local trusted tools)");
-            _autoUiScan = Config.Bind("Probe", "AutoScanUntranslatedUi", true, "Passively scan visible TMP_Text for untranslated English strings");
+            _token = Config.Bind("Bridge", "AuthToken", "", "Local X-EM-Token auth secret (auto-generated on first launch if empty)");
+            if (string.IsNullOrWhiteSpace(_token.Value))
+            {
+                _token.Value = Guid.NewGuid().ToString("N");
+                try { Config.Save(); } catch { }
+            }
+            _autoUiScan = Config.Bind("Probe", "AutoScanUntranslatedUi", false, "Passively scan visible TMP_Text for untranslated English strings");
             _writeEvents = Config.Bind("Probe", "WriteEventsToDisk", true, "Append lifecycle probe events to BepInEx/config/EM.ModSuite/probe/probe-events.jsonl");
 
             ProbeStore.ProbeDir = Path.Combine(Paths.ConfigPath, "EM.ModSuite", "probe");

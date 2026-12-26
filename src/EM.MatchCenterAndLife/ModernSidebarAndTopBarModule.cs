@@ -60,6 +60,7 @@ namespace EM.MatchCenterAndLife
             public bool IsHovered;
             public bool IsLocked;
             public string LastBadge;
+            public string LastRawLabel;
         }
 
         private static readonly NavGroupDef[] Groups =
@@ -790,9 +791,12 @@ namespace EM.MatchCenterAndLife
                     PaintNavItem(it);
                 }
 
-                if (it.VanillaLabelTxt != null && !string.IsNullOrWhiteSpace(it.VanillaLabelTxt.text))
+                string rawLabel = it.VanillaLabelTxt != null ? it.VanillaLabelTxt.text : null;
+                if (!string.IsNullOrWhiteSpace(rawLabel) &&
+                    !string.Equals(rawLabel, it.LastRawLabel, StringComparison.Ordinal))
                 {
-                    string cleaned = StripTags(it.VanillaLabelTxt.text).Trim();
+                    it.LastRawLabel = rawLabel;
+                    string cleaned = StripTags(rawLabel).Trim();
                     if (!string.IsNullOrEmpty(cleaned) && !string.Equals(it.LabelTxt.text, cleaned, StringComparison.Ordinal))
                         it.LabelTxt.text = cleaned;
                 }
@@ -1228,7 +1232,7 @@ namespace EM.MatchCenterAndLife
         private static string StripTags(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
-            return TagStripRegex.Replace(s, "");
+            return s.IndexOf('<') < 0 ? s : TagStripRegex.Replace(s, "");
         }
     }
 }

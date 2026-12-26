@@ -502,3 +502,50 @@
   - 现统一通过 `HltvMatchDetailPanel.CollectMapRecords` 按实际完赛图数 `Team1Score + Team2Score` 严格裁剪：优先剔除本场 BP 明确 `Ban` 掉的地图、按地图去重、按 BP `Pick/Decider` 顺序截取前 `playedCount` 张实际进行的地图，同步修复详情页地图卡片、数据页签、总 K-D/MVP 统计及 AI 发布会/战报的单图小分分析。
   - 顺手微调「地图禁选」行高（`36 -> 30`）与间距（`5 -> 3`），让 7 步 BP 与观众人数完整展示无需滚动遮挡第 1 步。
 - **构建状态**：`HullMatchCenterAndLife.dll` `Release` 编译 `0` 警告 `0` 错误并已同步至 `Release\`（SHA-256：`DA78E56BAA63F861...`；游戏运行中，待关闭游戏后连同上轮优化的 5 个 DLL 一并同步至游戏目录）。
+
+### 2026-12-13 第一批性能与存档修复
+
+- 调试桥默认关闭自动扫描，启用时按实际检查的有效文本计数。游戏与整合包关闭 AutoScanUntranslatedUi 和 IncludePortraits，保留手动检查、队徽及赛事图标去背。跳过图集与裁切 Sprite，头像缓存命中时跳过文件查询。
+- 比赛识别独立于弹幕开关，复用弹幕对象，隐藏弹幕后停止触发新的观众 AI 请求。赛事补位在单批内复用活跃赛事列表，同日 VRS 重算提前跳过球队列表复制。
+- VRS 按生涯文件分开排队，写入失败最多重试三次，未成功版本保留在进程内。快照校验槽位元数据，成功或确认重复后才记录时间戳。
+- 五个插件 Release 构建均为零警告零错误。临时目录离线验证快照创建、去重、元数据变化、写入标志、重试，以及 VRS 写入逻辑的双路径、文件锁和最新版本发布。游戏及 Release 已同步并核验，原文件备份于 backups/perf-batch1-20261213-020749。未启动游戏，实际性能和游戏内兼容性待验证。
+
+### 2026-12-13 第二批性能修复（转会分成）
+- 没有待处理分成时跳过原版报价列表复制和遍历。按报价 ID 和球员、买方、卖方组合建立索引，切换生涯或修改待处理列表时失效，回填报价 ID 后刷新本批索引。
+- Release 构建通过。离线对照旧查询 100000 次结果一致。游戏目录及 Release 发布包 DLL 已校验 SHA-256，原件备份于 backups/perf-batch2-20261213-021723。未启动游戏，未测过天耗时或帧率。
+
+### 2026-12-13 第三批性能修复（生涯页面和背景）
+- MatchCenterAndLife 新增默认开启的 Performance.DisablePageParking，通过 Harmony 后置补丁将 MainWindows.CanPark 返回值设为 false，首次拦截记日志。调整后需重启。
+- Performance.HideCareer3dBackground 默认开启。关闭全局主题时仅对首页、收件箱、阵容、职员、选手和商店尝试暂停 3dBg，记录并恢复相机设置。限制背景查找频率，仅恢复插件主动停用的背景。
+- Release 编译通过，离线模拟验证页面判断、相机恢复、停泊返回值。游戏和发布包文件哈希一致。备份 backups/perf-batch3-20261213-022509。未运行游戏，原生钩子命中、页面重开成本和 GPU 变化待实测。
+
+### 2026-12-13 按页面保留停泊
+- DisablePageParking 开启时使用 Performance.ParkingExceptions 例外列表，默认仅 SquadWindow 保留游戏原判。逗号分隔，留空禁止全部，重启生效。首次放行记录类型。
+- Release 编译和六项离线判断测试通过，游戏与发布包 DLL 哈希已核对，备份 backups/parking-20261213-022740。未运行游戏，未修改抠图。
+
+### 2026-12-13 自动抠图缓存优化
+- AutoAlpha 按实例 ID、updateCount、尺寸、容差、羽化、补方和 PPU 快速匹配。新实例通过完整像素 SHA-256 与处理参数复用已转换图，透明且无需补方的图片优先跳过。CPU 读取失败保留原图，不再同步回读 GPU。
+- 结果缓存上限 256 项、8388608 像素，索引和跳过记录分别限制为 2048、4096 项。淘汰仅解除缓存引用，不销毁 UI 仍可能使用的对象。
+- Release 编译通过，11 项模拟纹理检查通过。游戏及发布包 DLL 已校验，备份 backups/autoalpha-20261213-023120。未启动游戏，未测阵容页耗时。
+
+### 2026-12-13 阵容页和侧栏刷新优化
+- 换色保留 IL2CPP 原数组，移除整页引用复制，查询与处理分帧，处理预算由 2.8 调至 1.2 毫秒。切页取消旧页面任务，保留正在处理的弹窗。原生层级查询仍同步执行。
+- 侧栏缓存上次标签内容，纯文本跳过正则。非阵容页跳过阵容数据读取，会议按钮已置顶时不再重排。
+- Release 编译、离线导航与文本检查通过。游戏和发布包 DLL 哈希一致，备份 backups/squad-ui-20261213-023650。未启动游戏，未改原版列表构建。
+
+
+### 2026-12-26 — `EM.SellOnClauses` 成交价与条款清理修复、`EM.AiBridgeProbe` 默认令牌与 `Release` 整合包补全
+- **`EM.SellOnClauses`（`SellOnHooks.cs`、`SellOnClausesPlugin.cs`）**：
+  - 在 `AddToTransfer`、`CommitSellerSideAgreement`、`SendPlayerTransferConfirmationEmail`、`CreateNewContractPlayer` 入口增加 `RestoreOfferFeeBeforeCompletion_Prefix`，确保同步成交时在原版扣款、发邮件与 `HandleCompletedTransfer` 读取前立即将 `offer.TransferPrice` 还原为真实成交价 `origFee`。
+  - `DeactivatedOffer_Postfix` 改为经主线程队列延迟 2 秒清理 pending 条款，避免抢在同步成交晋升前误删条款。
+  - `PruneExpiredClausesOnMainThread` 新增 `AreSameClub`（兼容主队/青训队互调及租借母队归属），避免同俱乐部内调动误删有效二转条款。
+  - 玩家侧二转分成扣款增加 `>= 0` 下限钳制，防止预算下溢。
+  - 修复 `SellOnClausesPlugin.IsInMatchSceneCached()` 在 `SimulationMod` 延迟出现时永久缓存 `false` 的问题，增加非主菜单场景的周期性复检。
+- **`EM.AiBridgeProbe` 与 `tools/em2026_mcp_bridge.py`**：
+  - `AiBridgeProbePlugin` 首次启动若 `AuthToken` 为空则自动生成非空本地 GUID Token 并落盘保存。
+  - 修复 `em2026_mcp_bridge.py` JSON 解析崩溃（返回标准 `-32700`）、静默忽略全部无 `id` 的 JSON-RPC notification，并移除失效的 `dump-all` 用法示例。
+- **`Release` 整合包同步**：经便携 `.NET 6` SDK `dotnet build -c Release` 零报错编译，向 `Release/EM2026_真实化与综合增强整合包` 补齐 `HullMatchCenterAndLife.dll`、`HullRealizationSupplement.dll`、`HullSellOnClauses.dll` 与更新后的 `EM.AiBridgeProbe.dll`。
+
+
+## 2026-12-26 - EM2026 MCP Bridge 自动读取 BepInEx AuthToken
+- 更新 `tools/em2026_mcp_bridge.py`：新增 `resolve_token()`，当未设置 `EM2026_BRIDGE_TOKEN` 环境变量时自动从 `com.esportsmanager.modkit.aibridgeprobe.cfg`（支持 `EM2026_BRIDGE_CFG` 覆盖及 Steam 默认路径）读取 `[Bridge] AuthToken`，避免 `EM.AiBridgeProbe` 启用随机本地 Token 后 MCP 请求出现 401；已通过语法与单测验证。

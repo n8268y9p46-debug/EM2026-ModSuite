@@ -78,7 +78,7 @@ namespace EM.SimFixKit
             }
         }
 
-        private static string Hash(string path)
+        internal static string Hash(string path)
         {
             using var file = File.OpenRead(path);
             using var sha = SHA256.Create();
@@ -126,7 +126,7 @@ namespace EM.SimFixKit
         private static IEnumerable<string> Ordered(string dir) =>
             Directory.GetDirectories(dir, "snapshot_*").OrderByDescending(x => x, StringComparer.Ordinal);
 
-        public bool Capture(string slot, int keep, bool manual = false, string preResolvedCareer = null)
+        public bool Capture(string slot, int keep, bool manual = false, string preResolvedCareer = null, string metadataHash = null)
         {
             lock (gate)
             {
@@ -138,6 +138,8 @@ namespace EM.SimFixKit
 
                 // Hash live state first for deduplication before copying files.
                 var liveBefore = Inventory(live, slot, true);
+                if (!string.IsNullOrEmpty(preResolvedCareer) && liveBefore["SlotMeta.mpack"] != metadataHash)
+                    throw new IOException("Slot metadata changed before snapshotting.");
                 EnsureNoRecoveryMarker(live);
                 string last = Ordered(dir).FirstOrDefault();
                 if (last != null)
@@ -163,7 +165,9 @@ namespace EM.SimFixKit
                 {
                     var files = Inventory(live, slot, true, payload);
                     EnsureNoRecoveryMarker(live);
-                    bool careerMatches = !string.IsNullOrEmpty(preResolvedCareer) || readCareer(slot) == career;
+                    bool careerMatches = string.IsNullOrEmpty(preResolvedCareer)
+                        ? readCareer(slot) == career
+                        : Hash(Path.Combine(live, "SlotMeta.mpack")) == metadataHash;
                     if (!Equal(files, liveBefore) || !careerMatches)
                         throw new IOException("Slot changed while snapshotting.");
                     var manifest = new Manifest { Slot = slot, Career = career, Files = files };
